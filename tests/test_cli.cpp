@@ -135,12 +135,60 @@ int main() {
     CHECK(out.find("(no completed checkpoints") != std::string::npos);  // 截断后无检查点
   }
 
+  const std::string mixed = tmp + "/mixed.jsonl";
+  {
+    std::ofstream history(mixed);
+    nebulabt::JournalEvent e;
+    auto record = [&](std::string task, std::string event, nlohmann::json data) {
+      e.task_id = std::move(task);
+      e.event = std::move(event);
+      e.data = std::move(data);
+      ++e.sequence;
+      history << nlohmann::json(e).dump() << '\n';
+    };
+    record("first", "submitted", {{"recovery_id", "same"}, {"pack", "kit"}, {"pack_version", "1.0"}});
+    record("first", "operation_intent", {{"id", "drive"}});
+    record("other", "submitted", {{"recovery_id", "other"}});
+    record("other", "checkpoint", {{"id", "unrelated"}, {"blackboard", {{"flag", true}}}});
+    record("later", "submitted", {{"recovery_id", "same"}, {"pack", "kit"}, {"pack_version", "1.0"}});
+    record("later", "operation_committed", {{"id", "drive"}, {"result", nlohmann::json::object()}});
+    record("later", "node_status", {{"path", "Root/Drive"}, {"from", "RUNNING"}, {"to", "SUCCESS"}});
+  }
+  {
+    const auto [rc, out] = run("trace " + mixed + " --task later --json");
+    CHECK(rc == 0);
+    const auto trace = nlohmann::json::parse(out);
+    CHECK(trace["events"].size() == 3);
+    CHECK(trace["events"][2]["data"]["path"] == "Root/Drive");
+  }
+  {
+    const auto [rc, out] = run("replay " + mixed + " --task first --json");
+    CHECK(rc == 0);
+    const auto recovery = nlohmann::json::parse(out);
+    CHECK(recovery["operations"]["drive"] == "reconcile");
+    CHECK(recovery["checkpoints"].empty());
+  }
+  {
+    const auto [rc, out] = run("replay " + mixed + " --json");
+    CHECK(rc == 0);
+    const auto recovery = nlohmann::json::parse(out);
+    CHECK(recovery["operations"]["drive"] == "committed");
+    CHECK(recovery["checkpoints"].empty());
+  }
+  {
+    const auto [rc, out] = run("replay " + mixed + " --until invalid");
+    CHECK(rc != 0);
+  }
+
+#ifndef NEBULABT_NO_DOC
   // ---- doc:树 → mermaid ----
   {
     const auto [rc, out] = run("doc " + goodXml);
     CHECK(rc == 0);
     CHECK(out.find("flowchart TD") != std::string::npos);
   }
+
+#endif
 
   std::cout << "ALL CLI SMOKE TESTS PASSED\n";
   fs::remove_all(tmp);

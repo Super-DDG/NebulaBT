@@ -22,7 +22,7 @@ BT::PortsList CheckpointNode::providedPorts() {
 std::string CheckpointNode::taskIdFromBlackboard() const {
   std::string taskId;
   if (auto bb = config().blackboard) {
-    (void)bb->get("task_id", taskId);
+    (void)bb->get("@task_id", taskId);
   }
   return taskId;
 }
@@ -30,9 +30,9 @@ std::string CheckpointNode::taskIdFromBlackboard() const {
 // 快照:枚举黑板全部键(排除框架键),按 Any::type() 精确分发。
 // 注意:不能用 bb->get<T>(key, out) 逐类型试探——BT.CPP 对类型不匹配的
 // 键会抛 Any::convert 异常,而不是返回 false。
-nlohmann::json CheckpointNode::captureSnapshot() const {
+CheckpointSnapshot CheckpointNode::captureSnapshot() const {
   auto bb = config().blackboard;
-  nlohmann::json snapshot = nlohmann::json::object();
+  CheckpointSnapshot snapshot;
   if (!bb) {
     return snapshot;
   }
@@ -47,25 +47,40 @@ nlohmann::json CheckpointNode::captureSnapshot() const {
       continue;
     }
     const nlohmann::json v = nebulabt::anyToJson(entry);
-    if (!v.is_null()) {
-      snapshot[key] = v;
+    if (entry->type() == typeid(nlohmann::json)) {
+      snapshot.types[key] = "json";
+      snapshot.values[key] = v;
+    } else if (!v.is_null()) {
+      if (entry->type() == typeid(int)) snapshot.types[key] = "int";
+      snapshot.values[key] = v;
     }
     // 其它类型 v0 跳过(见头文件已知限制)
   }
   return snapshot;
 }
 
-void CheckpointNode::restoreSnapshot(const nlohmann::json& snapshot) {
+void CheckpointNode::restoreSnapshot(const CheckpointSnapshot& snapshot) {
   auto bb = config().blackboard;
-  if (!bb || !snapshot.is_object()) {
-    return;
-  }
-  for (auto it = snapshot.begin(); it != snapshot.end(); ++it) {
+  if (!bb || !snapshot.values.is_object()) return;
+  for (auto it = snapshot.values.begin(); it != snapshot.values.end(); ++it) {
+    const auto& key = it.key();
+    if (key == "task_id" || key == "task_type" || (!key.empty() && key.front() == '@')) {
+      continue;
+    }
     const auto& v = it.value();
-    if (v.is_string()) {
-      bb->set(it.key(), v.get<std::string>());
+    const auto type = snapshot.types.value(key, "");
+    const auto entry = bb->getEntry(key);
+    if (type == "json" || (entry && entry->info.type() == typeid(nlohmann::json)) ||
+        v.is_object()) {
+      bb->set(key, v);
+    } else if (v.is_string()) {
+      bb->set(key, v.get<std::string>());
     } else if (v.is_number_integer()) {
-      bb->set(it.key(), v.get<int64_t>());
+      if (type == "int") {
+        bb->set(key, v.get<int>());
+      } else {
+        bb->set(key, v.get<int64_t>());
+      }
     } else if (v.is_number_float()) {
       bb->set(it.key(), v.get<double>());
     } else if (v.is_boolean()) {
@@ -93,36 +108,22 @@ BT::NodeStatus CheckpointNode::tick() {
       throw BT::RuntimeError("Checkpoint: 'id' port is required");
     }
     task_id_ = taskIdFromBlackboard();
-    resumed_ = false;
     // 恢复:该检查点上一轮已完成 -> 跳过子节点,恢复黑板
-    nlohmann::json snap;
-    if (host_ && host_->checkpointTryResume(task_id_, cp_id_, &snap)) {
-      snapshot_ = std::move(snap);
-      restoreSnapshot(snapshot_);
-      resumed_ = true;
+    CheckpointSnapshot snapshot;
+    if (host_ && host_->restoreCheckpoint(task_id_, cp_id_, snapshot)) {
+      restoreSnapshot(snapshot);
+      host_->checkpointRestored(task_id_, cp_id_, snapshot);
       resetChild();
       return BT::NodeStatus::SUCCESS;
     }
   }
 
-  if (resumed_) {
-    return BT::NodeStatus::SUCCESS;  // 父节点 RUNNING 期间保持已跳过状态
-  }
-
   const BT::NodeStatus childStatus = child()->executeTick();
   if (childStatus == BT::NodeStatus::SUCCESS) {
-    snapshot_ = captureSnapshot();
-    if (host_) {
-      host_->checkpointRecord(task_id_, cp_id_, snapshot_);
-    }
+    if (host_) host_->recordCheckpoint(task_id_, cp_id_, captureSnapshot());
     resetChild();
   }
   return childStatus;
-}
-
-void CheckpointNode::halt() {
-  resumed_ = false;
-  DecoratorNode::halt();
 }
 
 } // namespace nebulabt

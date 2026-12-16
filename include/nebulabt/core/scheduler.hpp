@@ -3,7 +3,7 @@
 ///
 /// - post(job):将 job 投递到调度线程执行(任意线程可调,线程安全)
 /// - callLater(delay, job):定时事件
-/// 没有事件时线程休眠——框架不轮询,业务不轮询。
+/// 没有可执行事件时，调度线程等待通知或下一项定时器。
 ///
 /// 虚拟时钟模式(M6):setVirtualClock 后,定时器不再由真实时间触发,
 /// 而是随 advanceVirtualTime(ms) 推进虚拟时间、把到期定时器物化为调度
@@ -17,16 +17,26 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <queue>
+#include <map>
+#include <unordered_map>
 #include <thread>
 #include <vector>
 
 namespace nebulabt {
 
+namespace detail { struct EngineCore; }
+
 class Scheduler {
 public:
   using Clock = std::chrono::steady_clock;
   using Job = std::function<void()>;
+  using TimerId = uint64_t;
+
+  struct TimerSpec {
+    std::chrono::milliseconds delay;
+    Job job;
+    bool repeat = false;
+  };
 
   ~Scheduler();
 
@@ -38,8 +48,7 @@ public:
   /// 启用后 callLater 的定时器只在 advanceVirtualTime 推进时触发。
   void setVirtualClock(std::shared_ptr<VirtualClock> clock);
 
-  /// 资源上限(M4):0 = 不限。超限时投递被拒绝并告警,防止失控动作
-  /// 回调风暴无界增长吃掉嵌入式内存
+  /// 资源上限，0 表示不限。队列上限只用于普通作业。
   void setLimits(size_t max_jobs, size_t max_timers);
 
   /// 线程安全;job 在调度线程串行执行。返回 false = 被拒绝(超限/已停止)
@@ -47,6 +56,14 @@ public:
 
   /// 线程安全;delay 毫秒后在调度线程执行 job。返回 false = 被拒绝
   bool callLater(std::chrono::milliseconds delay, Job job);
+  TimerId schedule(TimerSpec timer);
+  void cancelTimer(TimerId id);
+  uint64_t nowMs();
+
+  /// Admit an initial job and reserve all of its timers together.
+  /// On rejection, neither the job nor any of its timers is scheduled.
+  bool postTask(Job job, std::vector<TimerSpec> timers,
+                std::vector<TimerId>& timerIds);
 
   /// 排空后停止:不再接受新任务,等队列清空且在飞 job 完成后 join。
   /// 未触发的定时器被丢弃(销毁路径上的策略定时器已无意义)。
@@ -58,20 +75,19 @@ public:
   bool advanceVirtualTime(uint64_t ms);
 
 private:
-  struct Timer {
-    uint64_t deadline_ms;  // 真实模式:steady 毫秒;虚拟模式:虚拟毫秒
-    uint64_t seq;
-    Job job;
-  };
-  struct TimerCmp {
-    bool operator()(const Timer& a, const Timer& b) const {
-      if (a.deadline_ms != b.deadline_ms) {
-        return a.deadline_ms > b.deadline_ms;
-      }
-      return a.seq > b.seq;  // 同刻到期按注册序触发
-    }
-  };
+  friend struct detail::EngineCore;
 
+  struct QueuedJob {
+    Job job;
+    bool counted;
+  };
+  using TimerQueue = std::map<std::pair<uint64_t, TimerId>, TimerSpec>;
+
+  bool postInternal(Job job);
+  bool enqueue(Job job, bool counted);
+  TimerId insertTimer(TimerSpec timer);
+  uint64_t nowLocked() const;
+  bool idleLocked() const;
   void loop();
   void runGuarded(const Job& job);
 
@@ -79,15 +95,17 @@ private:
   std::thread thread_;
   std::mutex mu_;
   std::condition_variable cv_;
-  std::deque<Job> jobs_;
-  std::priority_queue<Timer, std::vector<Timer>, TimerCmp> timers_;
-  uint64_t timer_seq_ = 0;
-  std::thread::id loop_tid_{};       // mu_ 保护;调度线程自调用防护
-  size_t max_jobs_ = 0;              // mu_ 保护;0 = 不限
-  size_t max_timers_ = 0;            // mu_ 保护;0 = 不限
-  bool stopped_ = true;              // mu_ 保护
-  bool draining_ = false;            // mu_ 保护:拒绝新投递,等队列排空
-  std::atomic<int> in_flight_{0};    // 正在执行的 job 数
+  std::deque<QueuedJob> jobs_;
+  TimerQueue timers_;
+  std::unordered_map<TimerId, TimerQueue::iterator> timer_index_;
+  TimerId timer_seq_ = 0;
+  std::thread::id loop_tid_{};
+  size_t pending_jobs_ = 0;
+  size_t max_jobs_ = 0;
+  size_t max_timers_ = 0;
+  bool stopped_ = true;
+  bool draining_ = false;
+  bool in_flight_ = false;
   std::atomic<bool> running_{false};
 };
 

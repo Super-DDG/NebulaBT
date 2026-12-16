@@ -2202,12 +2202,15 @@ static void test_backlog_batch() {
     public:
       std::shared_ptr<std::vector<std::string>> out;
       BT::PortsList providedPorts() const override {
-        return { BT::InputPort<std::string>("sku"),
+        return { BT::InputPort<std::string>("element_text"),
                  BT::InputPort<nlohmann::json>("item") };
       }
       NodeStatus start(NebulaCtx& ctx, const Done&) override {
         const nlohmann::json item = ctx.in<nlohmann::json>("item");
-        out->push_back(ctx.in<std::string>("sku") + ":" +
+        if (nlohmann::json::parse(ctx.in<std::string>("element_text")) != item) {
+          return NodeStatus::FAILURE;
+        }
+        out->push_back(item.value("sku", "?") + ":" +
                        std::to_string(item.value("qty", 0)) + ":" +
                        item.value("kind", "?"));
         return NodeStatus::SUCCESS;
@@ -2228,7 +2231,7 @@ static void test_backlog_batch() {
     auto task = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t">
         <ForEach array="{items}" element="{item_s}" element_json="{item}">
-          <Probe sku="{item_s}" item="{item}"/>
+          <Probe element_text="{item_s}" item="{item}"/>
         </ForEach>
       </BehaviorTree></root>)", spec);
     CHECK(task.wait() == TaskState::Succeeded);
@@ -2256,10 +2259,9 @@ static void test_backlog_batch() {
 
   // 4) LLM 节点级超时:挂起客户端 → LLM_TIMEOUT;timeout_ms=0 关闭
   {
-    Engine engine;
-    LlmDecision::Client hanging = [](const nlohmann::json&, Done) {
-      std::this_thread::sleep_for(std::chrono::seconds(10));  // 永不 done
-    };
+    Engine engine(std::make_shared<VirtualClock>());
+    // 模拟请求已经发出但响应永远不到，client 本身遵循异步发起契约。
+    LlmDecision::Client hanging = [](const nlohmann::json&, Done) {};
     engine.registerAction("LLMDecision",
                           std::make_shared<LlmDecision>(hanging));
 
@@ -2272,11 +2274,11 @@ static void test_backlog_batch() {
         <LLMDecision prompt="{situation}" branches="a,b" branch="{d}"
                      timeout_ms="120"/>
       </BehaviorTree></root>)", spec);
-    const auto t0 = std::chrono::steady_clock::now();
-    CHECK(t1.wait() == TaskState::Failed);
-    const auto elapsed = std::chrono::steady_clock::now() - t0;
-    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() <
-          3000);
+    CHECK(bool(t1));
+    engine.advanceTime(119);
+    CHECK(t1.state() == TaskState::Running);
+    engine.advanceTime(1);
+    CHECK(t1.state() == TaskState::Failed);
     CHECK(t1.failures()[0].code == "LLM_TIMEOUT");
 
     // timeout_ms=0:关闭节点级超时 → 任务保持 RUNNING,由取消收尾
@@ -2285,7 +2287,7 @@ static void test_backlog_batch() {
         <LLMDecision prompt="{situation}" branches="a,b" branch="{d}"
                      timeout_ms="0"/>
       </BehaviorTree></root>)", spec);
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    engine.advanceTime(30'000);
     CHECK(t2.state() == TaskState::Running);
     CHECK(t2.cancel());
   }
@@ -2364,6 +2366,8 @@ int main() {
   std::cout << "ok  dynamic access (inRef/peek) + yaml manifest fidelity\n";
   test_reactive_side_effects();
   std::cout << "ok  reactive side effects (memory=once; reactive reruns + warning)\n";
+  test_backlog_batch();
+  std::cout << "ok  structured blackboard and LLM deadlines\n";
   std::cout << "ALL TESTS PASSED\n";
   return 0;
 }

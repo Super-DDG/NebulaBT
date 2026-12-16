@@ -59,17 +59,30 @@ cmake --build build -j
 ./build/examples/hello_tree/hello_tree
 ```
 
-C++17,除 BehaviorTree.CPP 外零运行时依赖。**平台:Linux / POSIX**
+C++17。精简构建可关闭 Groot2 和 YAML，只依赖 BehaviorTree.CPP。**平台为 Linux / POSIX**
 (journal fsync 与时间处理使用 POSIX 接口,Windows 暂不支持)。
 
 完整使用文档(节点/树/schema/恢复/树包/测试/线程模型/Agent):
 [docs/USAGE.md](docs/USAGE.md)。
 
+## 多任务调度
+
+1.2 支持按优先级排队、整组资源预约、协作抢占、手动暂停与恢复。抢占期间，任务到达 `YieldPoint` 确认交接后才释放资源。
+运行 `robot_delivery` 可查看配送途中插入回充、等待底盘停稳并恢复原配送的完整流程。见 [使用文档](docs/USAGE.md)。
+
+## 1.4 设备恢复与调试
+
+- `WaitForSignal` 按设备状态推进任务。持久化操作接口为外部调用生成恢复时可复用的操作键。
+- 异步补偿保留资源并等待设备结果，日志记录每一步结果。
+- `nebula trace` 看执行时间线，`nebula replay` 预览恢复。运行时可以激活已加载的树包版本并检查旧任务的恢复条件。
+
+升级行为见 [版本记录](CHANGELOG.md)，用法见 [使用文档](docs/USAGE.md)。
+
 ## 状态
 
-核心特性集完整(M0–M8)并经过加固:10 个测试程序(单测、并发压测、
+默认配置注册 14 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
-实机恢复),CI 中 ASan/UBSan 全绿,行覆盖 ~90%
+进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,
 [基准](docs/benchmarks.md))。路线图见 [docs/DESIGN.md](docs/DESIGN.md#roadmap)。
 

@@ -13,6 +13,9 @@ if(NEBULABT_BUILD_TOOLS)
   target_link_libraries(nebulabt_cli_test PRIVATE nebulabt::nebulabt)
   target_compile_definitions(nebulabt_cli_test PRIVATE
       NEBULA_BIN="$<TARGET_FILE:nebula>")
+  if(DEFINED NEBULABT_CLI_HAS_DOC AND NOT NEBULABT_CLI_HAS_DOC)
+    target_compile_definitions(nebulabt_cli_test PRIVATE NEBULABT_NO_DOC)
+  endif()
   add_test(NAME nebulabt_cli COMMAND nebulabt_cli_test)
 endif()
 
@@ -35,3 +38,20 @@ if(UNIX AND NOT APPLE)
   add_test(NAME nebulabt_kill9 COMMAND nebulabt_kill9)
   set_tests_properties(nebulabt_kill9 PROPERTIES TIMEOUT 60)
 endif()
+
+add_executable(nebulabt_runtime_regressions test_runtime_regressions.cpp)
+target_link_libraries(nebulabt_runtime_regressions PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_runtime_regressions
+         COMMAND nebulabt_runtime_regressions "${CMAKE_CURRENT_BINARY_DIR}/runtime-fixtures")
+set_tests_properties(nebulabt_runtime_regressions PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_resource_scheduling test_resource_scheduling.cpp)
+target_link_libraries(nebulabt_resource_scheduling PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_resource_scheduling COMMAND nebulabt_resource_scheduling)
+set_tests_properties(nebulabt_resource_scheduling PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_device_recovery test_device_recovery.cpp)
+target_link_libraries(nebulabt_device_recovery PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_device_recovery
+         COMMAND nebulabt_device_recovery "${CMAKE_CURRENT_BINARY_DIR}/device-recovery-fixtures")
+set_tests_properties(nebulabt_device_recovery PROPERTIES TIMEOUT 30)

@@ -12,6 +12,7 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -43,9 +44,14 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   // 插桩,TSan/ASan 不可见;并发压测实证(Ok 任务偶发 FAILED)
   std::mutex create_mu;
   std::unordered_map<std::string, std::shared_ptr<TaskContext>> active;
-  std::vector<PackEntry> packs;  // mu 保护
+  std::vector<std::shared_ptr<const PackEntry>> packs;  // mu 保护
   Canary canary;                 // mu 保护
   Engine::FinishedCallback on_finished;  // mu 保护
+  Engine::DurableJournalSink durable_journal_sink;
+  std::map<std::string, nlohmann::json> signals;
+  std::set<std::string> dirty_signals;
+  bool signal_job_pending = false;
+  std::map<std::string, std::string> active_pack_versions;
   Engine::JournalSink journal_sink;      // mu 保护
   Engine::LogCallback log = [](LogLevel, const std::string& msg) {
     std::fprintf(stderr, "[nebulabt] %s\n", msg.c_str());
@@ -66,20 +72,33 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
 
   // ---- 资源仲裁(M5)----
   std::unordered_map<std::string, std::vector<std::string>> task_resources;
-  // mu 保护;task_id -> 声明的资源
+  // mu protects current leases and the priority/FIFO waiting queue.
+  std::map<std::pair<int64_t, uint64_t>, std::shared_ptr<TaskContext>> resource_waiters;
+  uint64_t resource_order = 0;
+  std::atomic<bool> shutting_down{false};
 
   // ---- 失败码登记表(M8)----
   std::shared_ptr<FailureCodeTable> failure_codes =
       std::make_shared<FailureCodeTable>();
 
   /// 启动任务的 watchdog 巡检定时器(interval>0 时)
-  void armWatchdog(std::shared_ptr<TaskContext> ctx, uint64_t interval);
+  void checkWatchdog(const std::shared_ptr<TaskContext>& ctx, uint64_t interval);
+  void timeoutTask(const std::shared_ptr<TaskContext>& ctx, uint64_t timeoutMs);
 
   void logf(LogLevel lv, const std::string& msg);
 
   // ---- journal ----
-  void appendJournal(const std::shared_ptr<TaskContext>& ctx,
-                     const std::string& event, nlohmann::json data);
+  bool appendJournal(const std::shared_ptr<TaskContext>& ctx,
+                     const std::string& event, nlohmann::json data, bool requireDurability = false);
+  bool publishSignal(const std::string& name, nlohmann::json value);
+  void dispatchSignals();
+  void flushNodeTrace(const std::shared_ptr<TaskContext>& ctx);
+  void advanceCompensation(const std::shared_ptr<TaskContext>& ctx);
+  void settleCompensation(const std::shared_ptr<TaskContext>& ctx, BT::NodeStatus status,
+                          const std::string& error = {});
+  void recordCompensationResult(const std::shared_ptr<TaskContext>& ctx, const std::string& id,
+                                BT::NodeStatus status, const std::string& error);
+  void haltTaskTree(const std::shared_ptr<TaskContext>& ctx);
 
   // ---- ICheckpointHost ----
   bool checkpointTryResume(const std::string& task_id,
@@ -87,6 +106,12 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                            nlohmann::json* out_snapshot) override;
   void checkpointRecord(const std::string& task_id, const std::string& cp_id,
                         const nlohmann::json& snapshot) override;
+  bool restoreCheckpoint(const std::string& taskId, const std::string& id,
+                         CheckpointSnapshot& snapshot) override;
+  void recordCheckpoint(const std::string& taskId, const std::string& id,
+                        const CheckpointSnapshot& snapshot) override;
+  void checkpointRestored(const std::string& taskId, const std::string& id,
+                          const CheckpointSnapshot& snapshot) override;
 
   // ---- ISagaHost(M5:补偿栈,mu 保护)----
   void sagaPush(const std::string& task_id, CompensableNode* node,
@@ -104,8 +129,24 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                      const std::string& guard_key) override;
 
   std::shared_ptr<TaskContext> findTask(const std::string& id);
-  std::shared_ptr<FailureLog> findFailures(const std::string& taskId);
-  void tickTask(const std::string& id);
+  void recordSubmitted(const std::shared_ptr<TaskContext>& ctx);
+  void tickTask(const std::shared_ptr<TaskContext>& ctx);
+  void tickTaskIfActive(const std::string& id) {
+    if (auto ctx = findTask(id)) tickTask(ctx);
+  }
+  void requestTick(const std::shared_ptr<TaskContext>& ctx);
+  bool requestCancel(const std::shared_ptr<TaskContext>& ctx, const char* reason);
+  bool requestPause(const std::shared_ptr<TaskContext>& ctx, bool resume);
+  void prepareShutdown();
+  std::string reserveTask(const std::shared_ptr<TaskContext>& ctx); // mu held
+  void releaseTaskReservation(const std::shared_ptr<TaskContext>& ctx); // mu held
+  void dispatchResourceQueue();
+  void notifyHandoff(const std::shared_ptr<TaskContext>& ctx);
+  bool yieldAt(const std::string& taskId, const std::string& nodeName);
+  void onYield(const std::shared_ptr<TaskContext>& ctx);
+  void stopTask(const std::shared_ptr<TaskContext>& ctx, TaskState result,
+                const std::string& reason);
+  void beginPause(const std::shared_ptr<TaskContext>& ctx, const std::string& requestedBy);
   void finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
                   const std::string& reason);
 
@@ -114,9 +155,10 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   static bool versionLess(const std::string& a, const std::string& b);
   static uint64_t hashId(const std::string& s);  // FNV-1a:灰度确定性哈希
   // 按 task_type 选 pack 条目:显式版本 > 灰度 > 最高版本
-  const PackEntry* resolveTask(const std::string& taskType,
-                               const std::string& explicitVersion,
-                               const std::string& taskId);
+  std::shared_ptr<const PackEntry> resolveTask(const std::string& taskType,
+                                               const std::string& packName,
+                                               const std::string& explicitVersion,
+                                               const std::string& taskId);
 };
 
 } // namespace detail

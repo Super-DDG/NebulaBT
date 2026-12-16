@@ -177,5 +177,40 @@ std::vector<std::string> warnSideEffectsUnderReactive(const BT::Tree& tree) {
   return warnings;
 }
 
+namespace {
+
+void checkYieldPoints(const BT::TreeNode& node, std::string unsafeParent,
+                      bool& found, std::vector<std::string>& errors) {
+  const auto& kind = node.registrationName();
+  if (kind == "YieldPoint") {
+    found = true;
+    if (!unsafeParent.empty()) {
+      errors.push_back("YieldPoint '" + node.name() + "' cannot run under " + unsafeParent);
+    }
+    return;
+  }
+
+  // These nodes preserve their current child when it returns RUNNING. Any
+  // other parent may run siblings or reset a subtree while the task is paused.
+  static const std::set<std::string> stableParents{
+      "Sequence", "SequenceWithMemory", "Fallback", "IfThenElse", "SubTree",
+      "WhileLoop", "ForEach", "Checkpoint", "RetryWithDelay"};
+  if (unsafeParent.empty() && !stableParents.count(kind)) unsafeParent = kind;
+
+  if (auto control = dynamic_cast<const BT::ControlNode*>(&node)) {
+    for (const auto* child : control->children()) checkYieldPoints(*child, unsafeParent, found, errors);
+  } else if (auto decorator = dynamic_cast<const BT::DecoratorNode*>(&node)) {
+    if (const auto* child = decorator->child()) checkYieldPoints(*child, unsafeParent, found, errors);
+  }
+}
+
+} // namespace
+
+bool validateYieldPoints(const BT::Tree& tree, std::vector<std::string>& errors) {
+  bool found = false;
+  if (const auto* root = tree.rootNode()) checkYieldPoints(*root, {}, found, errors);
+  return found;
+}
+
 } // namespace detail
 } // namespace nebulabt

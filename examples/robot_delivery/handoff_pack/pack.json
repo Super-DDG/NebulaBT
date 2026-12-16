@@ -1,0 +1,8 @@
+{
+  "name": "robot_handoff",
+  "version": "1.0.0",
+  "task_types": {
+    "DELIVERY_WITH_HANDOFF": {"tree": "delivery_with_handoff", "timeout_ms": 60000},
+    "RECHARGE_BATTERY": {"tree": "recharge_battery", "timeout_ms": 60000}
+  }
+}

@@ -21,6 +21,7 @@
 /// 成立时运行"这一机器人刚需的声明式表达。
 
 #include "nebulabt/core/scheduler.hpp"
+#include <cstdint>
 #include <behaviortree_cpp/decorator_node.h>
 #include <functional>
 #include <string>
@@ -54,13 +55,14 @@ private:
   std::string taskIdFromBlackboard() const;
   /// 子树 RUNNING 期间武装下一次巡检(已武装则不重复)
   void armInspection();
+  void cancelInspection();
 
   Scheduler* scheduler_;
   std::function<void(const std::string&)> wake_;
   IGuardHost* host_;
   int period_ms_ = 100;
   std::string guard_key_;
-  bool inspection_armed_ = false;
+  uint64_t timer_ = 0;
 };
 
 } // namespace nebulabt

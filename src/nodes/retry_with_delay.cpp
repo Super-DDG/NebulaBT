@@ -2,6 +2,7 @@
 
 #include "nebulabt/core/scheduler.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 namespace nebulabt {
@@ -25,7 +26,7 @@ BT::PortsList RetryWithDelayNode::providedPorts() {
 std::string RetryWithDelayNode::taskIdFromBlackboard() const {
   std::string taskId;
   if (auto bb = config().blackboard) {
-    (void)bb->get("task_id", taskId);
+    (void)bb->get("@task_id", taskId);
   }
   return taskId;
 }
@@ -33,41 +34,51 @@ std::string RetryWithDelayNode::taskIdFromBlackboard() const {
 BT::NodeStatus RetryWithDelayNode::tick() {
   if (status() == BT::NodeStatus::IDLE) {
     attempts_left_ = getInput<int>("attempts").value_or(1);
-    budget_start_ = std::chrono::steady_clock::now();
+    budget_start_ = scheduler_->nowMs();
   }
 
-  const BT::NodeStatus childStatus = child()->executeTick();
-  if (childStatus != BT::NodeStatus::FAILURE) {
-    return childStatus;  // SUCCESS / RUNNING 原样返回
-  }
-
-  // 子节点失败:次数与墙钟预算任一用尽即失败上抛
-  --attempts_left_;
-  const bool attemptsLeft = attempts_left_ > 0;
-
-  bool budgetLeft = true;
   const int budgetMs = getInput<int>("budget_ms").value_or(0);
-  if (budgetMs > 0) {
-    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                               std::chrono::steady_clock::now() - budget_start_)
-                               .count();
-    budgetLeft = elapsedMs < budgetMs;
+  const auto elapsedMs = scheduler_->nowMs() - budget_start_;
+  if (waiting_) {
+    if (budgetMs > 0 && elapsedMs >= static_cast<uint64_t>(budgetMs)) {
+      halt();
+      return BT::NodeStatus::FAILURE;
+    }
+    if (*waiting_) return BT::NodeStatus::RUNNING;
+    waiting_.reset();
+    timer_ = 0;
   }
 
-  if (!attemptsLeft || !budgetLeft) {
-    resetChild();
+  const auto childStatus = child()->executeTick();
+  if (childStatus != BT::NodeStatus::FAILURE) return childStatus;
+
+  resetChild();
+  const auto used = scheduler_->nowMs() - budget_start_;
+  if (--attempts_left_ <= 0 ||
+      (budgetMs > 0 && used >= static_cast<uint64_t>(budgetMs))) {
     return BT::NodeStatus::FAILURE;
   }
 
-  const int delayMs = getInput<int>("delay_ms").value_or(0);
-  auto wake = wake_;
-  auto taskId = taskIdFromBlackboard();
-  scheduler_->callLater(std::chrono::milliseconds(delayMs),
-                        [wake, taskId] { wake(taskId); });
+  auto delay = std::max(0, getInput<int>("delay_ms").value_or(0));
+  if (budgetMs > 0) delay = std::min(delay, budgetMs - static_cast<int>(used));
+  waiting_ = std::make_shared<bool>(true);
+  const auto taskId = taskIdFromBlackboard();
+  timer_ = scheduler_->schedule({std::chrono::milliseconds(delay),
+      [waiting = waiting_, wake = wake_, taskId] {
+        *waiting = false;
+        wake(taskId);
+      }});
+  if (!timer_) {
+    waiting_.reset();
+    throw BT::RuntimeError("RetryWithDelay: scheduler timer capacity exhausted");
+  }
   return BT::NodeStatus::RUNNING;
 }
 
 void RetryWithDelayNode::halt() {
+  if (timer_) scheduler_->cancelTimer(timer_);
+  timer_ = 0;
+  waiting_.reset();
   attempts_left_ = 0;
   DecoratorNode::halt();
 }

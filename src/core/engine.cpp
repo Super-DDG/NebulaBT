@@ -25,7 +25,9 @@
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace nebulabt {
@@ -39,6 +41,142 @@ std::string generateTaskId() {
                       .count();
   return "task-" + std::to_string(ms) + "-" +
          std::to_string(counter.fetch_add(1));
+}
+
+bool needsNativeWakePolling(const BT::Tree& tree) {
+  for (const auto& subtree : tree.subtrees) {
+    for (const auto& node : subtree->nodes) {
+      const auto& id = node->registrationName();
+      if (id == "Sleep" || id == "Delay" || id == "Timeout" ||
+          id == "TestNode" || dynamic_cast<const BT::ThreadedAction*>(node.get())) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+class YieldPointNode final : public BT::StatefulActionNode {
+public:
+  YieldPointNode(const std::string& name, const BT::NodeConfig& config, EngineCore* core)
+      : BT::StatefulActionNode(name, config), core_(core) {}
+
+  static BT::PortsList providedPorts() { return {}; }
+
+private:
+  BT::NodeStatus onStart() override { return onRunning(); }
+  BT::NodeStatus onRunning() override {
+    std::string id;
+    if (config().blackboard) (void)config().blackboard->get("@task_id", id);
+    return core_->yieldAt(id, name()) ? BT::NodeStatus::RUNNING : BT::NodeStatus::SUCCESS;
+  }
+  void onHalted() override {}
+
+  EngineCore* core_;
+};
+
+class WaitForSignalNode final : public BT::StatefulActionNode {
+public:
+  WaitForSignalNode(const std::string& name, const BT::NodeConfig& config, EngineCore* core)
+      : BT::StatefulActionNode(name, config), core_(core) {}
+  static BT::PortsList providedPorts() {
+    return {BT::InputPort<std::string>("key"),
+            BT::InputPort<std::string>("equals", "Optional JSON literal"),
+            BT::OutputPort<nlohmann::json>("value")};
+  }
+
+private:
+  BT::NodeStatus onStart() override {
+    key_ = getInput<std::string>("key").value_or("");
+    if (key_.empty()) throw BT::RuntimeError("WaitForSignal requires a key");
+    auto equals = getInput<std::string>("equals");
+    expected_ = equals ? std::optional<nlohmann::json>(nlohmann::json::parse(*equals)) : std::nullopt;
+    std::string id;
+    (void)config().blackboard->get("@task_id", id);
+    task_ = core_->findTask(id);
+    return onRunning();
+  }
+
+  BT::NodeStatus onRunning() override {
+    const auto task = task_.lock();
+    if (!task) return BT::NodeStatus::FAILURE;
+    std::optional<nlohmann::json> value;
+    {
+      std::lock_guard<std::mutex> lock(core_->mu);
+      const auto it = core_->signals.find(key_);
+      if (it != core_->signals.end() && (!expected_ || *expected_ == it->second)) value = it->second;
+    }
+    if (!value) {
+      task->signal_waits.insert_or_assign(this, key_);
+      return BT::NodeStatus::RUNNING;
+    }
+    task->signal_waits.erase(this);
+    if (config().output_ports.count("value")) {
+      if (auto output = setOutput("value", *value); !output) throw BT::RuntimeError(output.error());
+    }
+    if (task->trace_nodes) {
+      core_->appendJournal(task, "signal_consumed", {{"key", key_}, {"value", *value},
+                                                      {"node", fullPath()}});
+    }
+    return BT::NodeStatus::SUCCESS;
+  }
+
+  void onHalted() override {
+    if (auto task = task_.lock()) task->signal_waits.erase(this);
+  }
+
+  EngineCore* core_;
+  std::weak_ptr<TaskContext> task_;
+  std::string key_;
+  std::optional<nlohmann::json> expected_;
+};
+
+std::string readOperationRecord(TaskContext& ctx, const nlohmann::json& data, bool committed) {
+  if (!data.is_object() ||
+      !data.contains("id") || !data["id"].is_string() ||
+      !data.contains("node") || !data["node"].is_string() ||
+      !data.contains("action") || !data["action"].is_string() ||
+      !data.contains("key") || !data["key"].is_string() ||
+      (committed && (!data.contains("result") || !data["result"].is_object()))) {
+    return "invalid durable operation record in resume journal";
+  }
+  const auto id = data["id"].get<std::string>();
+  OperationRecord op{data.value("node", ""), data.value("action", ""),
+      data.value("key", ""), data.value("result", nlohmann::json::object()), committed};
+  if (ctx.recovery_id.empty() || id.empty() ||
+      op.key != nlohmann::json::array({ctx.recovery_id, id}).dump()) {
+    return "durable operation key does not match the recovery lineage";
+  }
+  auto [it, added] = ctx.operations.emplace(id, op);
+  if (!added) {
+    if (it->second.node != op.node || it->second.action != op.action) {
+      return "conflicting durable operation identities in resume journal";
+    }
+    if (op.committed || !it->second.committed) it->second = std::move(op);
+  }
+  return {};
+}
+
+struct ResumeSource {
+  std::string pack;
+  std::string version;
+  std::string type;
+  std::string recoveryId;
+  bool hasSubmission = false;
+};
+
+ResumeSource resumeSource(const nlohmann::json& journal) {
+  if (!journal.is_array()) return {};
+  for (auto it = journal.rbegin(); it != journal.rend(); ++it) {
+    if (!it->is_object() || !it->contains("event") || (*it)["event"] != "submitted") continue;
+    if (!it->contains("data") || !(*it)["data"].is_object()) {
+      throw std::invalid_argument("invalid submitted event in resume journal");
+    }
+    const auto& data = (*it)["data"];
+    return {data.value("pack", ""), data.value("pack_version", ""),
+            data.value("task_type", ""), data.value("recovery_id", ""), true};
+  }
+  return {};
 }
 
 } // namespace detail
@@ -61,6 +199,8 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
   core_->factory.registerNodeType<ForEachNode>("ForEach");
   core_->factory.registerNodeType<WhileLoopNode>("WhileLoop");
   core_->factory.registerNodeType<SwitchNNode>("SwitchN");
+  core_->factory.registerNodeType<detail::YieldPointNode>("YieldPoint", core_.get());
+  core_->factory.registerNodeType<detail::WaitForSignalNode>("WaitForSignal", core_.get());
 
   // RetryWithDelay 需要延时唤醒:注入调度器与任务唤醒函数。
   // 必须用 weak_ptr:factory 是 EngineCore 的成员,捕获 shared_ptr 会形成
@@ -71,7 +211,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
       "RetryWithDelay", &core_->scheduler,
       [weak](const std::string& taskId) {
         if (auto core = weak.lock()) {
-          core->scheduler.post([core, taskId] { core->tickTask(taskId); });
+          core->tickTaskIfActive(taskId);
         }
       });
 
@@ -89,7 +229,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
       "ReactiveGuard", &core_->scheduler,
       [weak](const std::string& taskId) {
         if (auto core = weak.lock()) {
-          core->scheduler.post([core, taskId] { core->tickTask(taskId); });
+          core->tickTaskIfActive(taskId);
         }
       },
       core_.get());
@@ -98,24 +238,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
 }
 
 Engine::~Engine() {
-  // 取消全部活动任务(halt + CANCELED),再等调度器把取消作业执行完——
-  // 持有句柄的 wait() 会正常返回,不再永久挂起
-  std::vector<std::shared_ptr<detail::TaskContext>> toCancel;
-  {
-    std::lock_guard<std::mutex> lk(core_->mu);
-    for (auto& [id, ctx] : core_->active) {
-      toCancel.push_back(ctx);
-    }
-  }
-  for (auto& ctx : toCancel) {
-    core_->scheduler.post([core = core_, ctx] {
-      if (ctx->finished.load()) {
-        return;
-      }
-      ctx->tree->haltTree();
-      core->finishTask(ctx, TaskState::Canceled, "engine destroyed");
-    });
-  }
+  core_->prepareShutdown();
   core_->scheduler.drainAndStop();
 }
 
@@ -125,9 +248,10 @@ void Engine::registerAction(const std::string& registrationId,
     throw std::invalid_argument("Engine::registerAction: null action");
   }
   // 端口来自 action 实例,BT.CPP 支持注册期显式传入 PortsList
+  auto ports = action->providedPorts();
+  std::lock_guard<std::mutex> lk(core_->create_mu);
   core_->factory.registerNodeType<detail::BridgeNode>(
-      registrationId, action->providedPorts(), action, &core_->scheduler,
-      core_.get());
+      registrationId, std::move(ports), action, core_.get());
 }
 
 TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
@@ -184,8 +308,8 @@ std::vector<Engine::TaskTypeInfo> Engine::loadedTaskTypes() const {
   std::vector<TaskTypeInfo> out;
   std::lock_guard<std::mutex> lk(core_->mu);
   for (const auto& p : core_->packs) {
-    for (const auto& [taskType, task] : p.manifest.tasks) {
-      out.push_back(TaskTypeInfo{taskType, p.manifest.name, p.manifest.version});
+    for (const auto& [taskType, task] : p->manifest.tasks) {
+      out.push_back(TaskTypeInfo{taskType, p->manifest.name, p->manifest.version});
     }
   }
   return out;
@@ -209,9 +333,9 @@ void Engine::loadPack(const std::string& manifestDir) {
     for (const auto& req : manifest.requires) {
       bool satisfied = false;
       for (const auto& p : core_->packs) {
-        if (p.manifest.name != req.pack) continue;
+        if (p->manifest.name != req.pack) continue;
         if (req.min_version.empty() ||
-            !detail::EngineCore::versionLess(p.manifest.version,
+            !detail::EngineCore::versionLess(p->manifest.version,
                                              req.min_version)) {
           satisfied = true;
           break;
@@ -222,17 +346,6 @@ void Engine::loadPack(const std::string& manifestDir) {
             "loadPack[" + manifest.name + "]: requires pack '" + req.pack +
             "' >= " + (req.min_version.empty() ? "any" : req.min_version) +
             " (load dependencies first)");
-      }
-    }
-  }
-
-  {
-    std::lock_guard<std::mutex> lk(core_->mu);
-    for (const auto& p : core_->packs) {
-      if (p.manifest.name == manifest.name &&
-          p.manifest.version == manifest.version) {
-        throw std::runtime_error("loadPack: pack '" + manifest.name + "' v" +
-                                 manifest.version + " already loaded");
       }
     }
   }
@@ -253,6 +366,7 @@ void Engine::loadPack(const std::string& manifestDir) {
     std::vector<std::string> errors;
     const auto defs = parseSlotSchema(task.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
+    detail::validateYieldPoints(*tree, errors);
     if (!errors.empty()) {
       std::string joined;
       for (const auto& e : errors) joined += "\n  - " + e;
@@ -265,16 +379,21 @@ void Engine::loadPack(const std::string& manifestDir) {
   // 先取出 move 后仍需要的字段(push_back 会 move 掉 manifest)
   const std::string packName = manifest.name;
   const std::string packVersion = manifest.version;
-  // M8:pack 声明的失败码登记进引擎(先声明后使用)
-  for (const auto& [taskType, task] : manifest.tasks) {
-    for (const auto& [code, desc] : task.failure_codes) {
-      core_->failure_codes->declare(code, desc);
-    }
-  }
   {
     std::lock_guard<std::mutex> lk(core_->mu);
-    core_->packs.push_back(detail::EngineCore::PackEntry{
-        std::move(manifest), manifestDir});
+    for (const auto& p : core_->packs) {
+      if (p->manifest.name == packName && p->manifest.version == packVersion) {
+        throw std::runtime_error("loadPack: pack '" + packName + "' v" +
+                                 packVersion + " already loaded");
+      }
+    }
+    for (const auto& [taskType, task] : manifest.tasks) {
+      for (const auto& [code, desc] : task.failure_codes) {
+        core_->failure_codes->declare(code, desc);
+      }
+    }
+    core_->packs.push_back(std::make_shared<const detail::EngineCore::PackEntry>(
+        detail::EngineCore::PackEntry{std::move(manifest), manifestDir}));
   }
   core_->logf(LogLevel::Info, "pack '" + packName + "' v" + packVersion +
                                  " loaded (" + manifestFormat + ")");
@@ -284,31 +403,36 @@ TaskHandle Engine::submitTask(TaskSpec spec) {
   if (spec.task_id.empty()) {
     spec.task_id = detail::generateTaskId();
   }
-  // 恢复重跑自动钉住原 pack 版本:灰度翻转时,恢复必须与原执行版本一致,
-  // 否则检查点 id 对不上会导致已完成段被静默重执行
-  if (!spec.resume_journal.is_array() || spec.resume_journal.empty()) {
-    // 非恢复提交:不处理
-  } else if (spec.pack_version.empty()) {
-    for (const auto& e : spec.resume_journal) {
-      if (e.is_object() && e.value("event", "") == "submitted" &&
-          e.contains("data") && e["data"].value("pack_version", "").size() > 0) {
-        spec.pack_version = e["data"]["pack_version"].get<std::string>();
-        break;
-      }
-    }
+  detail::ResumeSource source;
+  try {
+    source = detail::resumeSource(spec.resume_journal);
+  } catch (const std::exception& e) {
+    return TaskHandle("invalid resume journal: " + std::string(e.what()));
   }
-  const detail::EngineCore::PackEntry* entry =
-      core_->resolveTask(spec.task_type, spec.pack_version, spec.task_id);
+  if ((!source.type.empty() && source.type != spec.task_type) ||
+      (!source.pack.empty() && !spec.pack_name.empty() && source.pack != spec.pack_name) ||
+      (!source.version.empty() && !spec.pack_version.empty() &&
+       source.version != spec.pack_version)) {
+    return TaskHandle("resume journal task type or pack version mismatch");
+  }
+  if (!source.version.empty()) spec.pack_version = source.version;
+  if ((source.hasSubmission && (source.pack.empty() || source.version.empty())) ||
+      (!spec.resume_journal.empty() && spec.pack_version.empty())) {
+    return TaskHandle("resume requires the original pack identity and version");
+  }
+  const auto& packName = source.pack.empty() ? spec.pack_name : source.pack;
+  const auto entry = core_->resolveTask(spec.task_type, packName,
+                                        spec.pack_version, spec.task_id);
   if (!entry) {
-    const std::string reason = "no loaded pack provides task_type '" +
-                               spec.task_type + "'";
+    std::string reason = "no loaded pack provides task_type '" + spec.task_type + "'";
+    if (!spec.pack_version.empty()) reason += " at version '" + spec.pack_version + "'";
+    if (!packName.empty()) reason += " in pack '" + packName + "'";
     core_->logf(LogLevel::Error, "submitTask: " + reason);
     return TaskHandle(reason);
   }
   const auto& task = entry->manifest.tasks.at(spec.task_type);
-  if (spec.schema.empty()) {
-    spec.schema = task.schema;
-  }
+  if (!spec.slots.is_object()) return TaskHandle("slots must be a JSON object");
+  if (spec.schema.empty()) spec.schema = task.schema;
   if (spec.timeout_ms == 0) {
     spec.timeout_ms = task.timeout_ms;
   }
@@ -325,21 +449,69 @@ TaskHandle Engine::submitTask(TaskSpec spec) {
                         entry->manifest.version);
 }
 
+bool Engine::activatePackVersion(const std::string& pack, const std::string& version) {
+  std::lock_guard<std::mutex> lock(core_->mu);
+  const auto exists = std::any_of(core_->packs.begin(), core_->packs.end(), [&](const auto& entry) {
+    return entry->manifest.name == pack && entry->manifest.version == version;
+  });
+  if (!exists) return false;
+  core_->active_pack_versions.insert_or_assign(pack, version);
+  if (core_->canary.pack == pack) core_->canary = {};
+  return true;
+}
+
+std::string Engine::checkRecoveryPack(const nlohmann::json& journal) const {
+  try {
+    const auto source = detail::resumeSource(journal);
+    if (source.pack.empty() || source.version.empty() || source.type.empty()) {
+      return "recovery journal must identify the original pack, version and task type";
+    }
+    const auto entry = core_->resolveTask(source.type, source.pack, source.version, "");
+    if (!entry) {
+      return "original pack unavailable: '" + source.pack + "' v" + source.version +
+             " for task '" + source.type + "'";
+    }
+    const auto& spec = entry->manifest.tasks.at(source.type);
+    const auto path = entry->dir + "/" + entry->manifest.trees_dir + "/" + spec.tree + ".xml";
+    std::shared_ptr<BT::Tree> tree;
+    {
+      std::lock_guard<std::mutex> lock(core_->create_mu);
+      tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromFile(path));
+    }
+    std::vector<std::string> errors;
+    const auto defs = parseSlotSchema(spec.schema, errors);
+    detail::validateTreeKeys(*tree, defs, errors);
+    detail::validateYieldPoints(*tree, errors);
+    return errors.empty() ? std::string() : errors.front();
+  } catch (const std::exception& error) {
+    return error.what();
+  }
+}
+
 void Engine::setCanary(const std::string& packName, const std::string& version,
                        int percent) {
   std::lock_guard<std::mutex> lk(core_->mu);
-  core_->canary = {packName, version, percent};
+  core_->canary = {packName, version, std::clamp(percent, 0, 100)};
 }
 
 std::vector<std::string> Engine::validateTask(BT::Tree& tree,
                                               const TaskSpec& spec) const {
   std::vector<std::string> errors;
   const auto defs = parseSlotSchema(spec.schema, errors);
+  if (!spec.slots.is_object()) {
+    errors.push_back("slots must be a JSON object");
+  } else if (spec.slots.contains("task_id") || spec.slots.contains("@task_id") ||
+             spec.slots.contains("task_type") || spec.slots.contains("@task_type")) {
+    errors.push_back("task_id and task_type are reserved blackboard keys");
+  }
   auto slotErrors = validateSlotsAgainstSchema(defs, spec.slots);
   errors.insert(errors.end(), slotErrors.begin(), slotErrors.end());
   if (!defs.empty()) {
     // schema 未启用时跳过 L2 数据流检查(向后兼容既有任务)
     detail::validateTreeKeys(tree, defs, errors);
+  }
+  if (!detail::validateYieldPoints(tree, errors) && spec.preemptible) {
+    errors.emplace_back("a preemptible task requires at least one YieldPoint");
   }
   // 加载期警告(不阻断):副作用装饰器位于 reactive 父层下会被 halt
   // 复位并重跑(BT reactive 语义),副作用随之重复
@@ -366,6 +538,7 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
   }
   const auto defs = parseSlotSchema(schema, errors);
   detail::validateTreeKeys(*tree, defs, errors);
+  detail::validateYieldPoints(*tree, errors);
   return errors;
 }
 
@@ -395,7 +568,7 @@ void Engine::declareFailureCodes(
 void Engine::setWatchdog(std::chrono::milliseconds interval,
                          bool halt_on_trigger, WatchdogCallback cb) {
   std::lock_guard<std::mutex> lk(core_->mu);
-  core_->watchdog_ms = static_cast<uint64_t>(interval.count());
+  core_->watchdog_ms = static_cast<uint64_t>(std::max<int64_t>(0, interval.count()));
   core_->watchdog_halt = halt_on_trigger;
   core_->watchdog_cb = std::move(cb);
 }
@@ -403,15 +576,52 @@ void Engine::setWatchdog(std::chrono::milliseconds interval,
 TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
                               const std::string& packVersion) {
+  if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
+  if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
+  detail::ResumeSource source;
+  try {
+    source = detail::resumeSource(spec.resume_journal);
+    if ((!source.pack.empty() && source.pack != packName) ||
+        (!source.version.empty() && source.version != packVersion) ||
+        (!source.type.empty() && source.type != spec.task_type)) {
+      return TaskHandle("resume journal does not match the requested task or tree pack");
+    }
+  } catch (const std::exception& e) {
+    return TaskHandle("invalid resume journal: " + std::string(e.what()));
+  }
+  constexpr uint64_t maxDelay = std::chrono::milliseconds::max().count();
+  if (spec.timeout_ms > maxDelay || spec.watchdog_ms > maxDelay ||
+      spec.compensation_timeout_ms > maxDelay) {
+    return TaskHandle("task timeout or watchdog exceeds the supported duration");
+  }
   std::vector<std::string> parseErrors;  // schema 格式问题已在 validateTask 上报
   const auto defs = parseSlotSchema(spec.schema, parseErrors);
   detail::injectSlots(*tree, spec, defs);
   auto ctx = std::make_shared<detail::TaskContext>();
   ctx->task_id = spec.task_id;
   ctx->task_type = spec.task_type;
+  ctx->resources = std::move(spec.resources);
+  std::sort(ctx->resources.begin(), ctx->resources.end());
+  ctx->resources.erase(std::unique(ctx->resources.begin(), ctx->resources.end()), ctx->resources.end());
+  if (!ctx->resources.empty() && ctx->resources.front().empty()) {
+    return TaskHandle("resource names must not be empty");
+  }
+  ctx->priority = spec.priority;
+  ctx->resource_policy = spec.resource_policy;
+  ctx->preemptible = spec.preemptible;
+  ctx->compensation_timeout_ms = spec.compensation_timeout_ms;
+  ctx->trace_nodes = spec.trace_nodes;
+  ctx->node_stats->trace_enabled = spec.trace_nodes;
+  ctx->submitted_ms = core_->clock->nowMs();
+  ctx->native_polling = detail::needsNativeWakePolling(*tree);
+  // Legacy logs have no lineage. Keep compatibility when extending one,
+  // including when a restart was interrupted before re-emitting its checkpoints.
+  ctx->recovery_id = spec.resume_journal.empty() ? detail::generateTaskId()
+                                                 : source.recoveryId;
   ctx->pack_name = packName;
   ctx->pack_version = packVersion;
   ctx->tree = tree;
+  ctx->resumed = !spec.resume_journal.empty();
   // 节点计时:订阅全树状态迁移(相对任务提交时刻);迁移同时刷新活动戳
   ctx->activity->store(
       static_cast<int64_t>(core_->clock->nowMs()));
@@ -437,118 +647,117 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                 "(-DNEBULABT_WITH_GROOT2=ON to enable)");
   }
 #endif
-  {
-    // 断点恢复(M2):从上一轮 journal 提取已完成的检查点快照
-    std::lock_guard<std::mutex> lk(ctx->journal_mu);
-    if (spec.resume_journal.is_array()) {
-      for (const auto& e : spec.resume_journal) {
-        JournalEvent ev;
-        try {
-          ev = e.get<JournalEvent>();
-        } catch (const std::exception&) {
-          continue;
-        }
-        if (ev.event == "checkpoint" && ev.data.contains("id") &&
-            ev.data.contains("blackboard")) {
-          ctx->resume_checkpoints[ev.data["id"].get<std::string>()] =
-              ev.data["blackboard"];
-        }
+  std::unordered_map<std::string, bool> relevantAttempt;
+  for (const auto& e : spec.resume_journal) {
+    if (!e.is_object() || !e.contains("event")) continue;
+    if (!source.recoveryId.empty()) {
+      if (!e.contains("task_id") || !e["task_id"].is_string()) continue;
+      const auto& id = e["task_id"].get_ref<const std::string&>();
+      if (e["event"] == "submitted") {
+        const auto data = e.find("data");
+        const bool sameRun = data != e.end() && data->is_object() &&
+                             data->contains("recovery_id") &&
+                             (*data)["recovery_id"] == source.recoveryId;
+        relevantAttempt[id] = sameRun;
+      }
+      if (!relevantAttempt[id]) continue;
+    }
+    const auto dataIt = e.find("data");
+    if (e["event"] == "submitted" && dataIt != e.end() &&
+        dataIt->is_object() && dataIt->contains("operation_history")) {
+      const auto& history = (*dataIt)["operation_history"];
+      if (!history.is_array()) return TaskHandle("invalid durable operation history");
+      for (const auto& operation : history) {
+        if (auto error = detail::readOperationRecord(*ctx, operation, operation.contains("result"));
+            !error.empty()) return TaskHandle(error);
       }
     }
+    const bool committed = e["event"] == "operation_committed";
+    if (committed || e["event"] == "operation_intent") {
+      if (dataIt == e.end()) return TaskHandle("missing durable operation record");
+      if (auto error = detail::readOperationRecord(*ctx, *dataIt, committed); !error.empty()) {
+        return TaskHandle(error);
+      }
+      continue;
+    }
+    if (e["event"] != "checkpoint") continue;
+    if (!e.contains("data") || !e["data"].is_object()) {
+      return TaskHandle("invalid checkpoint event in resume journal");
+    }
+    const auto& data = e["data"];
+    if (!data.contains("id") || !data["id"].is_string() ||
+        !data.contains("blackboard") || !data["blackboard"].is_object() ||
+        (data.contains("blackboard_types") && !data["blackboard_types"].is_object())) {
+      return TaskHandle("invalid checkpoint identity or snapshot in resume journal");
+    }
+    ctx->resume_checkpoints[data["id"].get<std::string>()] =
+        {data["blackboard"], data.value("blackboard_types", nlohmann::json::object())};
   }
-  // 资源上限(M4)+ 资源仲裁(M5):超限/资源冲突 → 拒绝提交
+  auto* core = core_.get();
+  std::vector<Scheduler::TimerSpec> timers;
+  if (spec.timeout_ms > 0) {
+    const auto timeoutMs = spec.timeout_ms;
+    timers.push_back({std::chrono::milliseconds(timeoutMs),
+                      [core, ctx, timeoutMs] { core->timeoutTask(ctx, timeoutMs); }});
+  }
+  if (ctx->native_polling) {
+    timers.push_back({std::chrono::milliseconds(5), [core, ctx] {
+      if (detail::isExecuting(ctx->state.load()) &&
+          ctx->tree->sleep(std::chrono::milliseconds(0))) {
+        core->tickTask(ctx);
+      }
+    }, true});
+  }
+
   std::string rejectReason;
   {
-    std::lock_guard<std::mutex> lk(core_->mu);
-    if (core_->limits.max_active_tasks > 0 &&
-        core_->active.size() >= core_->limits.max_active_tasks) {
-      rejectReason = "max_active_tasks=" +
-                     std::to_string(core_->limits.max_active_tasks) +
+    std::lock_guard<std::mutex> lk(core->mu);
+    if (core->shutting_down) {
+      rejectReason = "engine is shutting down";
+    } else if (core->active.count(spec.task_id)) {
+      rejectReason = "task_id '" + spec.task_id + "' is already active";
+    } else if (ctx->resumed && !ctx->recovery_id.empty() &&
+               std::any_of(core->active.begin(), core->active.end(), [&](const auto& active) {
+                 return active.second->recovery_id == ctx->recovery_id;
+               })) {
+      rejectReason = "a recovery attempt for this lineage is already active";
+    } else if (core->limits.max_active_tasks &&
+               core->active.size() >= core->limits.max_active_tasks) {
+      rejectReason = "max_active_tasks=" + std::to_string(core->limits.max_active_tasks) +
                      " reached";
-    } else if (!spec.resources.empty()) {
-      for (const auto& [tid, held] : core_->task_resources) {
-        for (const auto& r : spec.resources) {
-          if (std::find(held.begin(), held.end(), r) != held.end()) {
-            rejectReason =
-                "resource '" + r + "' held by task '" + tid + "'";
-            break;
-          }
-        }
-        if (!rejectReason.empty()) break;
-      }
+    } else {
+      rejectReason = core->reserveTask(ctx);
     }
     if (rejectReason.empty()) {
-      core_->active[spec.task_id] = ctx;
-      if (!spec.resources.empty()) {
-        core_->task_resources[spec.task_id] = spec.resources;
+      const auto watchdogMs = spec.watchdog_ms > 0 ? spec.watchdog_ms : core->watchdog_ms;
+      if (watchdogMs > 0) {
+        timers.push_back({std::chrono::milliseconds(watchdogMs), [core, ctx, watchdogMs] {
+          core->checkWatchdog(ctx, watchdogMs);
+        }, true});
+      }
+      core->active.emplace(spec.task_id, ctx);
+      if (!core->scheduler.postTask([core, ctx] {
+            core->recordSubmitted(ctx);
+            if (ctx->runnable.load()) {
+              core->tickTask(ctx);
+            } else {
+              core->appendJournal(ctx, "resource_queued", {{"resources", ctx->resources},
+                                                         {"priority", ctx->priority}});
+              core->dispatchResourceQueue();
+            }
+          }, std::move(timers), ctx->timers)) {
+        core->active.erase(spec.task_id);
+        core->releaseTaskReservation(ctx);
+        rejectReason = "scheduler queue full or stopped, or timer capacity exceeded";
       }
     }
   }
   if (!rejectReason.empty()) {
-    core_->logf(LogLevel::Error,
-                "submit rejected: " + rejectReason + " (task '" +
-                    spec.task_id + "')");
+    core->logf(LogLevel::Error, "submit rejected: " + rejectReason +
+                                " (task '" + spec.task_id + "')");
     return TaskHandle(rejectReason);
   }
-  TaskHandle handle(ctx, core_);
-  core_->appendJournal(
-      ctx, "submitted",
-      nlohmann::json{{"task_type", spec.task_type},
-                     {"pack", packName},
-                     {"pack_version", packVersion},
-                     {"resumed",
-                      spec.resume_journal.is_array() &&
-                          !spec.resume_journal.empty()}});
-  auto core = core_;
-  auto id = spec.task_id;
-  if (!core_->scheduler.post([core, id] { core->tickTask(id); })) {
-    // 首次 tick 投递被拒(队列满/已停止):撤销注册,不留僵尸 Queued
-    // 任务占着 active 槽位和资源名额
-    {
-      std::lock_guard<std::mutex> lk(core_->mu);
-      core_->active.erase(spec.task_id);
-      core_->task_resources.erase(spec.task_id);
-    }
-    const std::string reason =
-        "scheduler queue full or stopped";
-    core_->logf(LogLevel::Error,
-                "submit rejected: " + reason + " (task '" + spec.task_id + "')");
-    return TaskHandle(reason);
-  }
-
-  // 策略:任务级超时(调度线程回调;到点未终态则 halt + TASK_TIMEOUT)
-  if (spec.timeout_ms > 0) {
-    const uint64_t timeoutMs = spec.timeout_ms;
-    core_->scheduler.callLater(std::chrono::milliseconds(timeoutMs),
-                               [core, ctx, timeoutMs] {
-      if (ctx->finished.load()) {
-        return;
-      }
-      FailureRecord fr;
-      fr.code = "TASK_TIMEOUT";
-      fr.node = "engine";
-      fr.node_type = "Engine";
-      fr.message = "task exceeded " + std::to_string(timeoutMs) + " ms";
-      fr.timestamp = nowTimestamp();
-      ctx->failures->add(std::move(fr));
-      ctx->tree->haltTree();
-      core->finishTask(ctx, TaskState::Failed, "task timeout");
-    });
-  }
-
-  // 策略:任务 watchdog(M4)。spec.watchdog_ms > 0 覆盖引擎默认
-  uint64_t watchdogMs = 0;
-  bool haltOnWatchdog = false;
-  {
-    std::lock_guard<std::mutex> lk(core_->mu);
-    watchdogMs = spec.watchdog_ms > 0 ? spec.watchdog_ms : core_->watchdog_ms;
-    haltOnWatchdog = core_->watchdog_halt;
-  }
-  if (watchdogMs > 0) {
-    core_->armWatchdog(ctx, watchdogMs);
-    (void)haltOnWatchdog;  // halt 行为在触发时读取 core_->watchdog_halt
-  }
-  return handle;
+  return TaskHandle(ctx, core_);
 }
 
 void Engine::onFinished(FinishedCallback cb) {
@@ -559,6 +768,15 @@ void Engine::onFinished(FinishedCallback cb) {
 void Engine::setJournalSink(JournalSink cb) {
   std::lock_guard<std::mutex> lk(core_->mu);
   core_->journal_sink = std::move(cb);
+}
+
+void Engine::setDurableJournalSink(DurableJournalSink cb) {
+  std::lock_guard<std::mutex> lock(core_->mu);
+  core_->durable_journal_sink = std::move(cb);
+}
+
+bool Engine::publishSignal(const std::string& name, nlohmann::json value) {
+  return core_->publishSignal(name, std::move(value));
 }
 
 void Engine::setLogger(LogCallback cb) {

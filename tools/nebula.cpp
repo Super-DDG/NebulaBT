@@ -19,10 +19,16 @@
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/core/journal.hpp>
 #include <nebulabt/core/journal_file.hpp>
+#include <nebulabt/version.hpp>
 
+#ifndef NEBULABT_NO_DOC
 #include <tinyxml2.h>
+#endif
 
+#include <algorithm>
+#include <charconv>
 #include <cstdio>
+#include <limits>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -208,6 +214,7 @@ static int cmdJournal(int argc, char** argv) {
 // nebula doc <tree.xml>:树 -> mermaid flowchart(自动流程文档)
 // 只依赖 XML 结构,不要求节点已注册——评审/交接时给树"拍快照"。
 // ---------------------------------------------------------------------------
+#ifndef NEBULABT_NO_DOC
 static void docWalk(tinyxml2::XMLElement* el, const std::string& parentVar,
                     int* counter, std::ostringstream* out) {
   const std::string var = "n" + std::to_string((*counter)++);
@@ -260,6 +267,13 @@ static int cmdDoc(int argc, char** argv) {
   std::cout << out.str();
   return 0;
 }
+#else
+static int cmdDoc(int, char**) {
+  std::fprintf(stderr, "nebula doc requires tinyxml2 at build time\n");
+  return 2;
+}
+#endif
+
 
 // ---------------------------------------------------------------------------
 // nebula explain <journal.jsonl> [task_id]:任务事后分析
@@ -284,111 +298,184 @@ static double journalSeconds(const std::string& ts) {
 //   - 上一次运行的终态与原因
 // 不执行树(无需注册业务动作),纯 journal 分析,恢复前排查用。
 // ============================================================================
-static int cmdReplay(int argc, char** argv) {
-  long until = -1;
+struct LogOptions {
   std::string path;
-  for (int i = 2; i < argc; ++i) {
-    const std::string a = argv[i];
-    if (a == "--until" && i + 1 < argc) {
-      until = std::atol(argv[++i]);
-    } else if (path.empty()) {
-      path = a;
-    } else {
-      std::cerr << "usage: nebula replay <journal-file> [--until N]\n";
-      return 2;
-    }
-  }
-  if (path.empty()) {
-    std::cerr << "usage: nebula replay <journal-file> [--until N]\n";
-    return 2;
-  }
+  std::string task;
+  size_t until = std::numeric_limits<size_t>::max();
+  bool json = false;
+};
 
-  nlohmann::json events;
-  nebulabt::JournalFileReadStats stats;
-  std::string err;
-  const bool frameOk =
-      nebulabt::readJournalFile(path, events, &stats, &err);
-  if (!frameOk) {
-    // 兼容裸 JSONL(逐行 dump 的旧格式)
-    std::ifstream f(path);
-    if (!f) {
-      std::cerr << "error: cannot read " << path << "\n";
-      return 2;
+static bool readLogOptions(int argc, char** argv, LogOptions& options) {
+  for (int i = 2; i < argc; ++i) {
+    const std::string arg = argv[i];
+    if (arg == "--json") {
+      options.json = true;
+    } else if (arg == "--task" && i + 1 < argc) {
+      options.task = argv[++i];
+      if (options.task.empty() || options.task.front() == '-') return false;
+    } else if (arg == "--until" && i + 1 < argc) {
+      const std::string count = argv[++i];
+      const auto end = count.data() + count.size();
+      const auto parsed = std::from_chars(count.data(), end, options.until);
+      if (parsed.ec != std::errc() || parsed.ptr != end) return false;
+    } else if (!arg.empty() && arg.front() != '-' && options.path.empty()) {
+      options.path = arg;
+    } else {
+      return false;
     }
-    events = nlohmann::json::array();
-    std::string line;
-    while (std::getline(f, line)) {
-      if (line.empty()) continue;
-      try {
-        events.push_back(nlohmann::json::parse(line));
-      } catch (const std::exception&) {
+  }
+  return !options.path.empty();
+}
+
+struct LogSelection {
+  nebulabt::JournalEvent submission;
+  std::vector<nebulabt::JournalEvent> events;
+};
+
+static LogSelection selectAttempt(const std::vector<nebulabt::JournalEvent>& all,
+                                  const LogOptions& options, bool wholeLineage) {
+  LogSelection out;
+  const size_t count = std::min(all.size(), options.until);
+  size_t latestSubmission = count;
+  std::string selected = options.task;
+  for (size_t i = count; i > 0; --i) {
+    const auto& e = all[i - 1];
+    if (e.event == "submitted" && (options.task.empty() || e.task_id == options.task)) {
+      out.submission = e;
+      selected = e.task_id;
+      latestSubmission = i - 1;
+      break;
+    }
+  }
+  if (latestSubmission == count && selected.empty() && count) selected = all[count - 1].task_id;
+  const auto lineage = out.submission.data.value("recovery_id", "");
+  size_t end = count;
+  if (wholeLineage && latestSubmission < count && !lineage.empty()) {
+    for (size_t i = latestSubmission + 1; i < count; ++i) {
+      if (all[i].event == "submitted" && all[i].data.value("recovery_id", "") == lineage) {
+        end = i;
+        break;
       }
     }
-    stats.good_records = events.size();
   }
-  if (until >= 0 && static_cast<size_t>(until) < events.size()) {
-    events.erase(events.begin() + until, events.end());
+  std::map<std::string, std::string> lineageByTask;
+  for (size_t i = 0; i < end; ++i) {
+    const auto& e = all[i];
+    if (e.event == "submitted") lineageByTask[e.task_id] = e.data.value("recovery_id", "");
+    const bool selectedAttempt = e.task_id == selected &&
+        (latestSubmission == count || i >= latestSubmission);
+    if (selectedAttempt || (wholeLineage && !lineage.empty() && lineageByTask[e.task_id] == lineage)) {
+      out.events.push_back(e);
+    }
   }
-  if (events.empty()) {
-    std::cout << "no events to replay\n";
+  if (out.submission.task_id.empty()) out.submission.task_id = selected;
+  return out;
+}
+
+static int cmdReplay(int argc, char** argv) {
+  LogOptions options;
+  if (!readLogOptions(argc, argv, options)) {
+    std::cerr << "usage: nebula replay <journal-file> [--task ID] [--until N] [--json]\n";
+    return 2;
+  }
+  int good = 0, bad = 0;
+  std::string torn;
+  const auto all = loadJournalAuto(options.path, &good, &bad, &torn);
+  const auto selection = selectAttempt(all, options, true);
+  if (selection.events.empty()) {
+    std::cerr << "no events to replay\n";
     return 1;
   }
 
-  std::string taskId, taskType;
-  std::string lastState, lastReason;
-  // 检查点 -> 最近一次快照(引擎恢复语义:同名 id 后写覆盖)
+  const auto& submission = selection.submission;
   std::map<std::string, nlohmann::json> checkpoints;
-  for (const auto& e : events) {
-    if (!e.is_object()) continue;
-    const std::string ev = e.value("event", "");
-    if (ev == "submitted") {
-      taskId = e.value("task_id", "");
-      taskType = e.value("task_type", "");
-    } else if (ev == "checkpoint" && e.contains("data") &&
-               e["data"].contains("id")) {
-      checkpoints[e["data"]["id"].get<std::string>()] =
-          e["data"].value("blackboard", nlohmann::json::object());
-    } else if (ev == "finished") {
-      lastState = e["data"].value("state", "");
-      lastReason = e["data"].value("reason", "");
+  std::map<std::string, const char*> operations;
+  std::map<std::string, std::string> compensation;
+  nlohmann::json finished = nullptr;
+  for (const auto& event : selection.events) {
+    const auto& data = event.data;
+    if (event.event == "submitted") {
+      finished = nullptr;
+      for (const auto& record : data.value("operation_history", nlohmann::json::array())) {
+        operations[record.value("id", "")] = record.contains("result") ? "committed" : "reconcile";
+      }
+    } else if (event.event == "checkpoint" && data.contains("id")) {
+      checkpoints[data.value("id", "")] = data.value("blackboard", nlohmann::json::object());
+    } else if (event.event == "operation_intent") {
+      operations.try_emplace(data.value("id", ""), "reconcile");
+    } else if (event.event == "operation_committed") {
+      operations[data.value("id", "")] = "committed";
+    } else if (event.event == "compensation_started" || event.event == "compensation_done") {
+      compensation[data.value("id", "")] = data.value("status", "RUNNING");
+    } else if (event.event == "finished") {
+      finished = data;
     }
   }
-
-  std::cout << "replay preview: " << path << "\n";
-  std::cout << "  events considered : " << events.size() << " / "
-            << stats.good_records << " good records";
-  if (stats.torn_tail) {
-    std::cout << "  (torn tail detected: tail record discarded)";
+  if (options.json) {
+    std::cout << nlohmann::json{{"schema_version", 1}, {"task_id", submission.task_id},
+      {"pack", submission.data.value("pack", "")}, {"pack_version", submission.data.value("pack_version", "")},
+      {"finished", finished}, {"checkpoints", checkpoints}, {"operations", operations},
+      {"compensation", compensation}, {"records_considered", selection.events.size()},
+      {"bad_records", bad}, {"torn_tail", !torn.empty()}}.dump(2) << '\n';
+    return 0;
   }
-  std::cout << "\n  task              : " << taskId << " (" << taskType
-            << ")\n";
-  std::cout << "  last finished     : " << (lastState.empty() ? "(none)"
-                                                           : lastState);
-  if (!lastReason.empty()) {
-    std::cout << " (" << lastReason << ")";
-  }
-  std::cout << "\n";
 
+  std::cout << "replay preview: " << options.path << '\n';
+  std::cout << "  events considered : " << selection.events.size() << " / " << good << " good records\n";
+  if (!torn.empty()) std::cout << "  " << torn << '\n';
+  std::cout << "  task              : " << submission.task_id << " (" << submission.task_type << ")\n";
+  std::cout << "  last finished     : " << (finished.is_null() ? "(none)" : finished.value("state", "")) << '\n';
   std::cout << "  resume would skip : ";
   if (checkpoints.empty()) {
     std::cout << "(no completed checkpoints — full re-run)\n";
   } else {
     std::cout << checkpoints.size() << " checkpoint(s):\n";
-    for (const auto& [id, snap] : checkpoints) {
+    for (const auto& [id, snapshot] : checkpoints) {
       std::cout << "    - " << id << "  restores blackboard keys:";
-      if (snap.is_object()) {
-        for (auto it = snap.begin(); it != snap.end(); ++it) {
-          std::cout << " " << it.key();
-        }
+      if (snapshot.is_object()) {
+        for (auto it = snapshot.begin(); it != snapshot.end(); ++it) std::cout << " " << it.key();
       }
-      if (snap.is_object() && snap.empty()) {
-        std::cout << " (none)";
-      }
-      std::cout << "\n";
+      std::cout << '\n';
     }
   }
-  std::cout << "  note: segments after the last checkpoint re-execute;\n"
-               "        business actions must be idempotent (see DESIGN 4.7)\n";
+  for (const auto& [id, state] : operations) std::cout << "  operation " << id << ": " << state << '\n';
+  for (const auto& [id, state] : compensation) std::cout << "  compensation " << id << ": " << state << '\n';
+  return 0;
+}
+
+static int cmdTrace(int argc, char** argv) {
+  LogOptions options;
+  if (!readLogOptions(argc, argv, options)) {
+    std::cerr << "usage: nebula trace <journal-file> [--task ID] [--until N] [--json]\n";
+    return 2;
+  }
+  int good = 0, bad = 0;
+  std::string torn;
+  const auto all = loadJournalAuto(options.path, &good, &bad, &torn);
+  const auto selection = selectAttempt(all, options, false);
+  if (selection.events.empty()) {
+    std::cerr << "no events to trace\n";
+    return 1;
+  }
+  if (options.json) {
+    std::cout << nlohmann::json{{"schema_version", 1}, {"task_id", selection.submission.task_id},
+      {"bad_records", bad}, {"torn_tail", !torn.empty()}, {"events", selection.events}}.dump(2) << '\n';
+    return 0;
+  }
+  std::cout << "task " << selection.submission.task_id << '\n';
+  if (!torn.empty()) std::cout << torn << '\n';
+  for (const auto& e : selection.events) {
+    if (e.sequence) std::cout << "#" << e.sequence << " +" << e.elapsed_ms << "ms ";
+    else std::cout << "[" << e.timestamp << "] ";
+    std::cout << e.event;
+    if (e.event == "node_status") {
+      std::cout << " " << e.data.value("path", "") << " " << e.data.value("from", "")
+                << " -> " << e.data.value("to", "");
+    } else if (!e.data.empty()) {
+      std::cout << " " << e.data.dump();
+    }
+    std::cout << '\n';
+  }
   return 0;
 }
 
@@ -466,10 +553,15 @@ int main(int argc, char** argv) {
               << "  journal  <file.jsonl>\n"
               << "  doc      <tree.xml>\n"
               << "  explain  <journal.jsonl> [task_id]\n"
-              << "  replay   <journal-file> [--until N]\n";
+              << "  replay   <journal-file> [--task ID] [--until N] [--json]\n"
+              << "  trace    <journal-file> [--task ID] [--until N] [--json]\n";
     return 2;
   }
   const std::string cmd = argv[1];
+  if (cmd == "--version") {
+    std::cout << "NebulaBT " << nebulabt::kVersion << '\n';
+    return 0;
+  }
   if (cmd == "validate") {
     return cmdValidate(argc, argv);
   }
@@ -482,8 +574,13 @@ int main(int argc, char** argv) {
   if (cmd == "explain") {
     return cmdExplain(argc, argv);
   }
-  if (cmd == "replay") {
-    return cmdReplay(argc, argv);
+  if (cmd == "replay" || cmd == "trace") {
+    try {
+      return cmd == "replay" ? cmdReplay(argc, argv) : cmdTrace(argc, argv);
+    } catch (const std::exception& error) {
+      std::cerr << "invalid journal: " << error.what() << '\n';
+      return 2;
+    }
   }
   std::cerr << "error: unknown command '" << cmd << "'\n";
   return 2;

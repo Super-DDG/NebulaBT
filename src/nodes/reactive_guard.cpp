@@ -26,7 +26,7 @@ BT::PortsList ReactiveGuardNode::providedPorts() {
 std::string ReactiveGuardNode::taskIdFromBlackboard() const {
   std::string taskId;
   if (auto bb = config().blackboard) {
-    (void)bb->get("task_id", taskId);
+    (void)bb->get("@task_id", taskId);
   }
   return taskId;
 }
@@ -57,15 +57,18 @@ bool ReactiveGuardNode::guardHolds() const {
 }
 
 void ReactiveGuardNode::armInspection() {
-  if (inspection_armed_) {
-    return;  // 只允许一条巡检链(定时器到期 -> 重 tick -> 再武装)
+  if (timer_) return;
+  const auto taskId = taskIdFromBlackboard();
+  timer_ = scheduler_->schedule({std::chrono::milliseconds(period_ms_),
+                               [wake = wake_, taskId] { wake(taskId); }, true});
+  if (!timer_) {
+    throw BT::RuntimeError("ReactiveGuard: scheduler timer capacity exhausted");
   }
-  inspection_armed_ = true;
-  const std::string taskId = taskIdFromBlackboard();
-  // 定时器只捕获 task_id,不捕获 this:任务结束后定时器触发,
-  // wake -> tickTask 查不到活动任务,no-op,无悬挂指针
-  scheduler_->callLater(std::chrono::milliseconds(period_ms_),
-                        [wake = wake_, taskId] { wake(taskId); });
+}
+
+void ReactiveGuardNode::cancelInspection() {
+  if (timer_) scheduler_->cancelTimer(timer_);
+  timer_ = 0;
 }
 
 BT::NodeStatus ReactiveGuardNode::tick() {
@@ -86,9 +89,9 @@ BT::NodeStatus ReactiveGuardNode::tick() {
       period_ms_ = 1;
     }
   }
-  inspection_armed_ = false;  // 本 tick 重新决定是否武装
 
   if (!guardHolds()) {
+    cancelInspection();
     if (child()->status() == BT::NodeStatus::RUNNING) {
       haltChild();  // 守护破坏:打断在途工作(动作收到 halt 回调)
     }
@@ -103,12 +106,14 @@ BT::NodeStatus ReactiveGuardNode::tick() {
   const BT::NodeStatus st = child()->executeTick();
   if (st == BT::NodeStatus::RUNNING) {
     armInspection();
+  } else {
+    cancelInspection();
   }
   return st;
 }
 
 void ReactiveGuardNode::halt() {
-  inspection_armed_ = false;
+  cancelInspection();
   DecoratorNode::halt();
 }
 

@@ -16,6 +16,10 @@ const char* toString(TaskState s) {
     case TaskState::Succeeded: return "SUCCEEDED";
     case TaskState::Failed:    return "FAILED";
     case TaskState::Canceled:  return "CANCELED";
+    case TaskState::Pausing:   return "PAUSING";
+    case TaskState::Paused:    return "PAUSED";
+    case TaskState::Stopping:  return "STOPPING";
+    case TaskState::Compensating: return "COMPENSATING";
   }
   return "UNKNOWN";
 }
@@ -63,19 +67,15 @@ TaskState TaskHandle::waitFor(std::chrono::milliseconds timeout) const {
 }
 
 bool TaskHandle::cancel() {
-  if (!ctx_ || isTerminal(ctx_->state.load())) {
-    return false;
-  }
-  auto core = core_;
-  auto ctx = ctx_;
-  core->scheduler.post([core, ctx] {
-    if (ctx->finished.load()) {
-      return;
-    }
-    ctx->tree->haltTree();
-    core->finishTask(ctx, TaskState::Canceled, "canceled by request");
-  });
-  return true;
+  return ctx_ && core_->requestCancel(ctx_, "canceled by request");
+}
+
+bool TaskHandle::pause() {
+  return ctx_ && core_->requestPause(ctx_, false);
+}
+
+bool TaskHandle::resume() {
+  return ctx_ && core_->requestPause(ctx_, true);
 }
 
 std::vector<FailureRecord> TaskHandle::failures() const {
@@ -105,12 +105,17 @@ nlohmann::json TaskHandle::explain() const {
     j["pack_version"] = ctx_->pack_version;
   }
   j["state"] = toString(ctx_->state.load());
+  if (!ctx_->resources.empty()) {
+    j["resources"] = ctx_->resources;
+    j["holds_resources"] = ctx_->runnable.load();
+    j["priority"] = ctx_->priority;
+  }
 
   // 树遍历无锁,与 tick 并发读 BT.CPP 内部状态不安全:
   // 终态后直接遍历;RUNNING 中向调度线程投递快照 job,在 tick 线程
   // 内完成遍历(M7:排障恰好在任务卡住时最需要 explain)
   if (ctx_->tree && ctx_->tree->rootNode()) {
-    if (ctx_->finished.load()) {
+    if (isTerminal(ctx_->state.load())) {
       j["tree"] = detail::explainTreeNode(ctx_->tree->rootNode(), "",
                                           ctx_->node_stats.get());
     } else if (core_) {

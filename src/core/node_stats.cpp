@@ -31,6 +31,15 @@ void TaskTraceLogger::callback(BT::Duration timestamp, const BT::TreeNode& node,
                      .count()));
   }
   std::lock_guard<std::mutex> lk(stats_->mu);
+  if (stats_->trace_enabled) {
+    constexpr size_t kMaxTransitionsPerTick = 1024;
+    if (stats_->pending_transitions.size() < kMaxTransitionsPerTick) {
+      stats_->pending_transitions.push_back({{"path", node.fullPath()}, {"node_type", node.registrationName()},
+          {"from", std::string(BT::toStr(prev))}, {"to", std::string(BT::toStr(status))}});
+    } else {
+      ++stats_->dropped_transitions;
+    }
+  }
   auto& st = stats_->by_path[node.fullPath()];
   if (st.first_ms < 0) st.first_ms = ms;
   st.last_ms = ms;

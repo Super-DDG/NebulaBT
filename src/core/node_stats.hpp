@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 namespace BT {
 class TreeNode;
@@ -31,6 +32,9 @@ struct NodeStat {
 struct NodeStatsMap {
   std::mutex mu;
   std::map<std::string, NodeStat> by_path;
+  bool trace_enabled = false;
+  size_t dropped_transitions = 0;
+  std::vector<nlohmann::json> pending_transitions;
 };
 
 /// 任务活跃时间戳(watchdog 用):任一节点状态迁移即刷新

@@ -31,7 +31,8 @@ public:
   JournalFileWriter(const JournalFileWriter&) = delete;
   JournalFileWriter& operator=(const JournalFileWriter&) = delete;
 
-  /// append=false 时覆盖已有文件;失败返回 false 并填写 error
+  /// append=false 时覆盖已有文件。追加前会检查帧并修复可识别的损坏尾帧。
+  /// 中间帧损坏时拒绝追加。失败返回 false 并填写 error。
   bool open(const std::string& path, bool append,
             JournalFsync fsync = JournalFsync::Never,
             std::string* error = nullptr);
@@ -42,6 +43,7 @@ public:
 private:
   std::FILE* f_ = nullptr;
   JournalFsync fsync_ = JournalFsync::Never;
+  bool failed_ = false;
 };
 
 struct JournalFileReadStats {

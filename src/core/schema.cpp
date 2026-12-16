@@ -41,9 +41,10 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
     sd.type = def["type"].get<std::string>();
     sd.required = def.value("required", false);
     if (sd.type != "string" && sd.type != "int" && sd.type != "double" &&
-        sd.type != "bool" && sd.type != "string_array") {
+        sd.type != "bool" && sd.type != "string_array" &&
+        sd.type != "json" && sd.type != "json_array") {
       errors.push_back("schema slot '" + key + "': unknown type '" + sd.type +
-                       "' (string|int|double|bool|string_array)");
+                       "' (string|int|double|bool|string_array|json|json_array)");
       continue;
     }
     defs[key] = sd;

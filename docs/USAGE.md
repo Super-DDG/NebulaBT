@@ -73,6 +73,7 @@ target_link_libraries(your_app PRIVATE nebulabt::nebulabt)
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
 cmake --install build --prefix /opt/nebulabt
 ```
 
@@ -193,7 +194,8 @@ BT::NodeStatus start(NebulaCtx& ctx, const Done& done) override {
 ```
 
 - `done` 的 `result` JSON 中的键会**按端口声明的类型**写回 Output 端口
-- 重复调用 `done` 只认第一次
+- 每次动作激活只接受第一次 `done`。上一轮或已取消动作的回调会被丢弃。
+- `start` 和 `halt` 在调度线程执行。设备、网络和 LLM 客户端应发起异步请求并立即返回。
 - `start` 内抛异常会被捕获并记录 `ACTION_EXCEPTION` 失败
 
 ### 4.4 取消:halt()
@@ -322,7 +324,9 @@ spec.timeout_ms = 60000;                // 任务级超时;超时 halt + TASK_TI
 spec.resume_journal = json::array();    // 断点恢复(见 §9)
 spec.pack_version = "1.2.0";            // 显式钉住树包版本(可选)
 spec.watchdog_ms = 5000;                // 卡死检测(见 6.5);0 = 跟随引擎默认
-spec.resources = {"gripper", "bin_3"};  // 互斥资源声明(见 6.6);冲突提交被拒
+spec.resources = {"gripper", "bin_3"};  // 声明本任务占用的资源
+spec.resource_policy = ResourcePolicy::Queue;
+spec.priority = 10;
 spec.groot2_port = 1667;                // Groot2 实时可视化(0 = 关,默认)
 ```
 
@@ -352,7 +356,9 @@ auto task = engine.submitFromText(xml, spec);
 
 task.wait();                       // 阻塞等终态(测试/示例)
 task.waitFor(5s);                  // 带超时;超时返回当前状态(通常仍 RUNNING)
-task.state();                      // QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELED
+task.state();                      // 包括 PAUSING、PAUSED、STOPPING
+task.pause();                      // 请求到交接点后暂停
+task.resume();                     // 让手动暂停的任务重新排队
 task.cancel();                     // 取消:halt 全树 → 各动作 halt() → CANCELED
 task.failures();                   // 结构化失败快照
 task.journal();                    // 事件日志快照(可整体作为 resume_journal)
@@ -363,6 +369,9 @@ if (!task) { std::cerr << task.error() << "\n"; }
 
 engine.onFinished([](TaskHandle t) { /* 终态回调,调度线程执行,应快速返回 */ });
 ```
+
+`cancel()` 返回 true 表示请求已接收。终态会在动作 halt、失败补偿和已配置的日志回调完成后发布。
+同一时刻每个 `task_id` 只允许有一个活动任务。
 
 ### 6.5 watchdog:卡死检测(M4)
 
@@ -379,10 +388,10 @@ engine.setWatchdog(std::chrono::milliseconds(5000),
 // 单任务覆盖:spec.watchdog_ms(引擎默认之上的例外)
 ```
 
-同一静默期只触发一次;活动恢复自动重新武装。典型用法:机器人任务卡在
-失联的硬件调用上,watchdog 先于客户投诉发现。
+同一静默期只触发一次，活动恢复后自动重新武装。watchdog 与任务超时使用同一调度线程，
+适用于异步请求已发出但迟迟没有响应的场景。节点应尽快返回以保证调度线程能执行定时策略。
 
-### 6.6 资源上限与互斥(M4/M5)
+### 6.6 资源上限、排队与交接
 
 长期运行服务的内存必须可预算:
 
@@ -396,9 +405,42 @@ limits.max_journal_events = 1000;  // 单任务内存 journal 上限(0=不限;
 engine.setLimits(limits);
 ```
 
-任务级互斥:声明 `spec.resources = {"gripper"}`,与任一活动任务声明集
-有交集 → 提交被拒绝(返回空句柄);任务终态自动释放。防"两个任务同时
-抓同一个包裹"。
+一次性获取任务声明的全部资源。队列按优先级从高到低排列，同优先级按提交顺序。
+队首任务等待资源时，会为自己保留所需资源的排队顺序。使用另一组资源的任务可以继续执行。
+`task.explain()` 返回任务声明的资源和 `holds_resources`，便于排查占用和等待。
+
+| 提交策略 | 资源已占用或有排队请求时 |
+|---|---|
+| `ResourcePolicy::Reject`（默认） | 返回空句柄，`error()` 说明占用或排队原因。 |
+| `ResourcePolicy::Queue` | 保持 `QUEUED`，等待整组资源。 |
+| `ResourcePolicy::Preempt` | 当所有当前资源持有者都允许抢占且优先级更低时，请求它们交接。 |
+
+#### 为设备动作声明交接点
+
+持有资源的任务设定 `preemptible = true`，并在允许交接的树路径放置 `YieldPoint`。
+动作发起设备调用后可以通过 `ctx.onHandoffRequested(handler)` 注册交接回调。
+回调在调度线程执行，每次动作激活最多调用一次。设备确认已经停止本次操作后，适配器才调用原来的 `done`，把操作结果写回黑板。
+
+```xml
+<Sequence>
+  <NavigateToPickup arrived="{arrived}"/>
+  <YieldPoint name="drive_base_stopped"/>
+  <CheckArrival arrived="{arrived}"/>
+</Sequence>
+```
+
+如果需要在重新获得资源后重发指令，可以用 `WhileLoop` 检查 `arrived`。
+配送示例中，提前停止的导航返回 `arrived=false`，回充完成后原任务继续循环，并从设备当前位置重新发起导航。
+
+- 收到抢占时，原任务进入 `PAUSING`，继续持有全部资源。到达交接点后进入 `PAUSED`，并释放整组资源。
+- 自动抢占进入的 `PAUSED` 任务会继续参与优先级排序。手动暂停需要 `resume()` 重新排队。恢复使用原任务句柄、行为树执行位置和黑板。
+- 已启用协作交接的任务收到取消或到期时进入 `STOPPING`。到达交接点或树自然结束后才发布终态。等待确认期间保留资源。
+- 交接点必须表示该任务的所有声明资源都能移交。需要继续独占夹爪等资源的阶段，应在能完全交接的位置设置交接点。
+- 仅允许在保持当前执行位置的控制流下使用 `YieldPoint`。并行或反应式分支内的交接点会在加载或提交时被拒绝。
+- 任务超时按提交后的墙钟时间计算，包含排队和暂停时间。暂停中的任务超时且有已登记的补偿时，会重新获取资源后执行补偿。应用关闭设备前，应先完成协作取消并等待终态。析构负责清理运行时任务。
+- 暂停位置保留在当前进程内。跨进程恢复仍使用持久化的 `Checkpoint`。
+
+`robot_delivery` 的 F 场景覆盖低电量回充插单、等待停稳、底盘移交和原任务继续运行。
 
 ---
 
@@ -533,10 +575,8 @@ spec.groot2_port = 1667;   // 提交时开启;端口被占用只告警不影响�
 
 ```xml
 <Sequence>
-  <SearchStep/>                        <!-- 有副作用的段 -->
-  <Checkpoint id="search_done"/>
-  <GraspStep/>
-  <Checkpoint id="grasp_done"/>
+  <Checkpoint id="search_done"><SearchStep/></Checkpoint>
+  <Checkpoint id="grasp_done"><GraspStep/></Checkpoint>
   <HandoverStep/>                      <!-- 可能失败的后续段 -->
 </Sequence>
 ```
@@ -557,9 +597,11 @@ auto t2 = engine.submitTask(spec);
 ### 9.2 语义与前提
 
 - 恢复时命中的检查点:**子节点不执行**(上轮副作用不重复),黑板恢复为快照值
-- **前提:节点幂等或其副作用已随检查点提交**。原则:`query` 类可重放;`charge`/`grasp` 类必须放在检查点保护内
-- 多跳恢复成立:恢复轮的 journal 会延续完成历史,可继续传给第三轮
-- 跨进程恢复:sink 落盘 → 新进程读回 → `resume_journal`;崩溃瞬间写坏的最后一行解析失败会被容错跳过
+- 断电可能发生在外部动作成功与检查点落盘之间。抓取、扣款等动作应使用稳定的业务幂等键，或在重试前查询设备或服务的执行结果。
+- 树包任务恢复按包名与版本精确匹配。原版本缺失或显式版本与日志冲突时，提交返回错误。
+- 检查点保留 JSON 对象、数组、标量和 null 的类型，也支持原有字符串数组和基础类型。
+- 多次恢复可以使用单次任务的 journal，或包含多次执行的文件。新版日志通过恢复标识关联同一任务的执行历史。
+- 跨进程恢复由 sink 落盘。新进程读回有效帧并传入 `resume_journal`。使用 `JournalFileWriter` 续写时，已识别的损坏尾帧会先截掉。
 - 恢复轮建议同时保留原 `task_id`(便于审计串联)
 
 ---
@@ -717,7 +759,8 @@ engine.advanceTime(1000);              // 重试即刻到期,测试不真睡
 
 ## 13. 线程模型
 
-- **调度线程**:唯一的树 tick 执行线程;所有节点 `start`/`halt` 都在其中
+- **调度线程**负责树的 tick、节点 `start`/`halt` 和 journal 回调。
+- 树包含 BT.CPP 的 `Sleep`、`Delay` 或 `Timeout` 时，调度器每 5 ms 检查其原生唤醒信号，只在收到信号时推进树。这些原生节点的计时由 BT.CPP 提供。
 - **`done` 回调**:可在**任意线程**调用;框架自动投递唤醒,结果类型化写回端口;
   跨线程失败走 `__fail_code` 保留键,不要在回调线程里触碰 ctx
 - **不需要锁**:节点内部状态只在调度线程被触碰(除非你在自己的异步线程里读写共享业务对象——那是你的锁)
@@ -864,3 +907,76 @@ Compensable/ReactiveGuard/RetryWithDelay/ForEach/WhileLoop/SwitchN)。
 ---
 
 *本文档对应 v1.0.0;API 变更会同步更新并记录于 CHANGELOG.md。*
+
+
+## 18. 设备状态、持久化操作与异步补偿
+
+### 等待设备状态
+
+```xml
+<Sequence>
+  <WaitForSignal key="navigation/ready" equals="true"/>
+  <WaitForSignal key="navigation/localization" value="{localization}"/>
+</Sequence>
+```
+
+任意线程可调用 `engine.publishSignal("navigation/ready", true)`。
+`equals` 是可省略的 JSON 字面量。省略时等待该键首次出现；`value` 输出保留原 JSON 类型。
+每键只保留最新状态，快速更新会合并。默认最多保留 256 个键，可通过 `EngineLimits.max_signal_keys` 调整。
+任务可用 `timeout_ms` 限制等待时长。
+
+### 持久化设备调用
+
+```cpp
+JournalFileWriter journal;
+if (!journal.open(path, /*append=*/true, JournalFsync::PerEvent)) {
+  throw std::runtime_error("cannot open operation journal");
+}
+Engine engine;
+engine.setDurableJournalSink([&](const JournalEvent& event) { return journal.append(event); });
+```
+
+动作通过 `operationId(ctx)` 返回任务内稳定的业务步骤 ID，例如订单加操作类型。
+循环中每次独立设备操作都应有自己的 ID。引擎将它与任务恢复标识组合为 `ctx.operationKey()`。
+`start()` 应将这个键传给设备，成功时经 `done(SUCCESS, outputs)` 返回 JSON 对象，并从 `start()` 返回 `RUNNING`。
+外部调用之前意图需要得到 durable sink 的确认。结果获得持久化确认后，树才继续推进。
+
+恢复时，已提交结果直接写回动作输出。只有意图的调用进入 `recover(ctx, done)`，适配器按原键查询设备，
+或按设备支持的幂等协议重发。结果未知时，适配器应返回失败并留下诊断。此前使用的
+`setJournalSink()` 仍可用于普通观察和旧版检查点；持久化操作需要能确认写入的 sink。
+跨进程恢复应保留完整的任务 journal。给不同的外部效果复用一个 ID 会复用已有结果。
+
+### 异步补偿
+
+设置 `spec.compensation_timeout_ms = 5000` 为每条补偿设置等待上限。任务失败后进入 `COMPENSATING`，
+现有 `Compensable` 补偿分支可用 `Done` 完成，并按武装顺序逆序运行。租约在补偿阶段保留。
+超时会调用对应节点的 halt、记录失败并继续下一条补偿。设备适配器负责自己的停止与结果核对。
+保持该字段为零时，保留原有同步补偿行为。补偿日志用于分析进度；进程重启后的设备副作用核对使用上面的持久化操作接口。
+
+## 19. 追踪、恢复预演与回滚
+
+设置 `spec.trace_nodes = true` 后，journal 会包含节点状态、信号消费和失败摘要。
+应将 journal 按需落盘。JSON 日志可能包含信号值、操作结果、失败消息和检查点数据。
+
+```bash
+nebula --version
+nebula trace task.journal --task delivery-42 --json
+nebula replay task.journal --task delivery-42 --until 80 --json
+```
+
+`trace` 按任务执行顺序播放记录，`replay` 汇总检查点、操作提交状态和补偿进度。
+`--until N` 先截取文件中前 N 条有效记录。离线工具根据日志还原现象，不会运行树或调用设备。
+
+```cpp
+engine.loadPack("packs/delivery/1.0.0");
+engine.loadPack("packs/delivery/1.1.0");
+engine.activatePackVersion("delivery", "1.0.0");
+engine.setCanary("delivery", "1.1.0", 10);
+// 如果需要回滚
+engine.activatePackVersion("delivery", "1.0.0");
+// 在真正提交恢复请求前检查原版本
+auto error = engine.checkRecoveryPack(journal);
+```
+
+激活版本只影响新提交，回滚会清除该包的灰度规则。显式版本和恢复日志优先级保持不变。
+树包必须按版本归档并保持可读；预检查会用已注册动作解析历史任务对应的树文件。

@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.1.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.4.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
 
 # 提前开启:examples 子目录也注册 add_test(示例即测试)
 enable_testing()
@@ -34,8 +36,13 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 set(NEBULABT_BT_CPP_SOURCE_DIR "" CACHE PATH
     "Local BehaviorTree.CPP source directory (skips find_package and git fetch)")
 
-find_package(behaviortree_cpp 4 QUIET)
-if(NOT behaviortree_cpp_FOUND)
+if(NOT NEBULABT_BT_CPP_SOURCE_DIR)
+  find_package(behaviortree_cpp QUIET CONFIG)
+  if(behaviortree_cpp_VERSION AND NOT behaviortree_cpp_VERSION MATCHES "^4([.]|$)")
+    message(FATAL_ERROR "NebulaBT requires BehaviorTree.CPP 4.x")
+  endif()
+endif()
+if(NEBULABT_BT_CPP_SOURCE_DIR OR NOT behaviortree_cpp_FOUND)
   include(FetchContent)
   # Keep BT.CPP lean: no tools, no examples, no tests, no sqlite extras.
   set(BTCPP_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -54,12 +61,15 @@ if(NOT behaviortree_cpp_FOUND)
       GIT_TAG 4.9.0)
   endif()
   FetchContent_MakeAvailable(behaviortree_cpp)
+  set(NEBULABT_BT_FROM_SOURCE ON)
 endif()
 
 # 目标名因来源而异:ROS/ament 提供 behaviortree_cpp::behaviortree_cpp,
 # FetchContent/普通安装提供 behaviortree_cpp
 if(TARGET behaviortree_cpp::behaviortree_cpp)
   set(NEBULABT_BT_CPP_TARGET behaviortree_cpp::behaviortree_cpp)
+elseif(TARGET BT::behaviortree_cpp)
+  set(NEBULABT_BT_CPP_TARGET BT::behaviortree_cpp)
 elseif(TARGET behaviortree_cpp)
   set(NEBULABT_BT_CPP_TARGET behaviortree_cpp)
 else()
@@ -75,6 +85,8 @@ add_library(nebulabt
   src/core/schema.cpp
   src/core/engine.cpp
   src/core/engine_core.cpp
+  src/core/resource_queue.cpp
+  src/core/signals.cpp
   src/core/bridge_node.cpp
   src/core/node_stats.cpp
   src/core/manifest_io.cpp
@@ -98,16 +110,44 @@ target_include_directories(nebulabt PUBLIC
 target_compile_features(nebulabt PUBLIC cxx_std_17)
 target_link_libraries(nebulabt PUBLIC ${NEBULABT_BT_CPP_TARGET})
 
+# BT.CPP's static source export omits its private vendored archives.
+set(NEBULABT_BT_PRIVATE_ARCHIVES "")
+if(NEBULABT_BT_FROM_SOURCE)
+  foreach(dependency IN ITEMS tinyxml2 minitrace)
+    if(TARGET ${dependency})
+      list(APPEND NEBULABT_BT_PRIVATE_ARCHIVES ${dependency})
+      install(FILES "$<TARGET_FILE:${dependency}>" DESTINATION "${CMAKE_INSTALL_LIBDIR}/nebulabt"
+              RENAME "${CMAKE_STATIC_LIBRARY_PREFIX}${dependency}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+      target_link_libraries(nebulabt PRIVATE $<INSTALL_INTERFACE:nebulabt::bt_${dependency}>)
+    endif()
+  endforeach()
+endif()
+
 if(NEBULABT_WITH_YAML)
   find_package(yaml-cpp REQUIRED)
-  target_link_libraries(nebulabt PUBLIC yaml-cpp)
+  if(TARGET yaml-cpp::yaml-cpp)
+    target_link_libraries(nebulabt PUBLIC yaml-cpp::yaml-cpp)
+  else()
+    target_link_libraries(nebulabt PUBLIC yaml-cpp)
+  endif()
   target_compile_definitions(nebulabt PUBLIC NEBULABT_HAVE_YAML)
 endif()
 
 # Groot2 实时可视化(M7):显式关闭时以 NEBULABT_NO_GROOT2 守护,
 # TaskSpec.groot2_port 仅告警不生效(选项声明在文件顶部:FetchContent
 # 之前必须已可读取)
-if(NOT NEBULABT_WITH_GROOT2)
+if(NEBULABT_WITH_GROOT2)
+  if(TARGET libzmq)
+    target_link_libraries(nebulabt PRIVATE $<BUILD_INTERFACE:libzmq>)
+  else()
+    find_library(NEBULABT_ZMQ_LIBRARY NAMES zmq libzmq.so.5)
+    if(NOT NEBULABT_ZMQ_LIBRARY)
+      message(FATAL_ERROR "Groot2 requires ZeroMQ (or disable NEBULABT_WITH_GROOT2)")
+    endif()
+    target_link_libraries(nebulabt PRIVATE $<BUILD_INTERFACE:${NEBULABT_ZMQ_LIBRARY}>)
+  endif()
+  target_link_libraries(nebulabt PRIVATE $<INSTALL_INTERFACE:nebulabt::zmq>)
+else()
   target_compile_definitions(nebulabt PUBLIC NEBULABT_NO_GROOT2)
 endif()
 
@@ -119,12 +159,12 @@ if(NEBULABT_BUILD_EXAMPLES)
   add_subdirectory(examples/zero_compile)
 endif()
 
-if(NEBULABT_BUILD_TESTS)
-  add_subdirectory(tests)
-endif()
-
 if(NEBULABT_BUILD_TOOLS)
   add_subdirectory(tools)
+endif()
+
+if(NEBULABT_BUILD_TESTS)
+  add_subdirectory(tests)
 endif()
 
 if(NEBULABT_BUILD_BENCH)
@@ -134,7 +174,6 @@ endif()
 # ---------------------------------------------------------------------------
 # 安装与 CMake 导出:下游可 find_package(nebulabt) 消费
 # ---------------------------------------------------------------------------
-include(GNUInstallDirs)
 install(TARGETS nebulabt
         EXPORT nebulabtTargets
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -145,17 +184,12 @@ install(EXPORT nebulabtTargets
         NAMESPACE nebulabt::
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/nebulabt)
 
-# 最小 Config:让 find_package(nebulabt) 找到已导出的 target
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/nebulabtConfig.cmake.in"
-"@PACKAGE_INIT@
-include(\"\${CMAKE_CURRENT_LIST_DIR}/nebulabtTargets.cmake\")
-check_required_components(nebulabt)
-")
 include(CMakePackageConfigHelpers)
 configure_package_config_file(
-  "${CMAKE_CURRENT_BINARY_DIR}/nebulabtConfig.cmake.in"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/nebulabtConfig.cmake.in"
   "${CMAKE_CURRENT_BINARY_DIR}/nebulabtConfig.cmake"
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/nebulabt)
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/nebulabt
+  PATH_VARS CMAKE_INSTALL_LIBDIR)
 write_basic_package_version_file(
   "${CMAKE_CURRENT_BINARY_DIR}/nebulabtConfigVersion.cmake"
   VERSION ${PROJECT_VERSION}

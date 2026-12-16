@@ -32,6 +32,9 @@ void injectSlots(BT::Tree& tree, const TaskSpec& spec,
 /// 重跑(BT reactive 语义)——副作用随之重复。返回警告文案列表
 std::vector<std::string> warnSideEffectsUnderReactive(const BT::Tree& tree);
 
+/// Returns whether the tree contains a YieldPoint and rejects unsafe placement.
+bool validateYieldPoints(const BT::Tree& tree, std::vector<std::string>& errors);
+
 
 } // namespace detail
 } // namespace nebulabt

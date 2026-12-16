@@ -20,7 +20,7 @@
 ///   2. TaskSpec.resume_journal = journal
 ///   3. 提交同一棵树:执行到已完成 Checkpoint 处短路跳过,未完成段正常执行
 ///
-/// 快照支持类型:string / int / int64 / double / bool / vector<string>;
+/// 快照支持 string、int、int64、double、bool、vector<string> 和 JSON。
 /// 其它类型跳过(v0 已知限制)。
 
 #include <behaviortree_cpp/decorator_node.h>
@@ -28,6 +28,11 @@
 #include <string>
 
 namespace nebulabt {
+
+struct CheckpointSnapshot {
+  nlohmann::json values = nlohmann::json::object();
+  nlohmann::json types = nlohmann::json::object();
+};
 
 /// 宿主接口:由 Engine 实现,Checkpoint 节点经它读写任务的检查点历史
 class ICheckpointHost {
@@ -42,6 +47,17 @@ public:
   virtual void checkpointRecord(const std::string& task_id,
                                 const std::string& cp_id,
                                 const nlohmann::json& snapshot) = 0;
+
+  virtual bool restoreCheckpoint(const std::string& taskId, const std::string& id,
+                                 CheckpointSnapshot& snapshot) {
+    return checkpointTryResume(taskId, id, &snapshot.values);
+  }
+  virtual void recordCheckpoint(const std::string& taskId, const std::string& id,
+                                const CheckpointSnapshot& snapshot) {
+    checkpointRecord(taskId, id, snapshot.values);
+  }
+  virtual void checkpointRestored(const std::string&, const std::string&,
+                                  const CheckpointSnapshot&) {}
 };
 
 class CheckpointNode : public BT::DecoratorNode {
@@ -52,18 +68,15 @@ public:
   static BT::PortsList providedPorts();
 
   BT::NodeStatus tick() override;
-  void halt() override;
 
 private:
   std::string taskIdFromBlackboard() const;
-  nlohmann::json captureSnapshot() const;
-  void restoreSnapshot(const nlohmann::json& snapshot);
+  CheckpointSnapshot captureSnapshot() const;
+  void restoreSnapshot(const CheckpointSnapshot& snapshot);
 
   ICheckpointHost* host_;
   std::string cp_id_;
   std::string task_id_;
-  nlohmann::json snapshot_ = nlohmann::json::object();
-  bool resumed_ = false;
 };
 
 } // namespace nebulabt

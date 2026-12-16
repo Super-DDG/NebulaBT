@@ -35,6 +35,13 @@ jobs:
       - name: Test
         run: cd build && ctest --output-on-failure
 
+      - name: Test installed package
+        run: |
+          cmake --install build --prefix "${{ runner.temp }}/nebulabt"
+          cmake -S tests/install_consumer -B build-consumer -DCMAKE_PREFIX_PATH="${{ runner.temp }}/nebulabt"
+          cmake --build build-consumer
+          ./build-consumer/nebulabt_install_consumer
+
       # 说明:不在此处用 nebula validate 校验示例树——树引用业务动作,
       # 裸 CLI(未注册动作)必然报 Node not recognized。等价门禁已由
       # robot_delivery 示例的 loadPack 测试覆盖(加载即校验全部树)。

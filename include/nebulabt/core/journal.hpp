@@ -12,6 +12,7 @@
 ///   finished           终态(data: state, reason)
 
 #include <behaviortree_cpp/contrib/json.hpp>
+#include <cstdint>
 #include <string>
 
 namespace nebulabt {
@@ -22,6 +23,8 @@ struct JournalEvent {
   std::string task_type;
   std::string event;
   nlohmann::json data = nlohmann::json::object();
+  uint64_t sequence = 0;
+  uint64_t elapsed_ms = 0;
 };
 
 void to_json(nlohmann::json& j, const JournalEvent& e);

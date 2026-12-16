@@ -3,7 +3,63 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-07
+
+### 新增
+
+- `Engine::activatePackVersion()` 可把新任务切换或回滚到已加载版本。切换会清除该包当前的灰度规则，显式版本与历史恢复继续精确匹配。
+- `TaskSpec.pack_name` 用于选择同名任务所属的树包。`Engine::checkRecoveryPack()` 在提交前检查历史日志标记的包名、版本、任务类型及树文件。
+- `TaskSpec.trace_nodes` 可选记录节点状态、重试后的再次进入、已消费的信号与失败摘要。日志增加任务内事件序号和自提交起的毫秒数。
+- `nebula trace` 支持离线查看事件，`nebula replay` 支持查看检查点、设备操作与补偿进度。两个命令都支持按任务筛选、按事件截断和 JSON 输出。
+- `nebula --version` 输出安装版本。
+
+### 迁移
+
+- 旧的树包、JSONL 和帧格式 journal 继续读取。没有事件序号的旧日志按文件顺序显示。
+- 版本激活只影响后续提交。上线新包前，请保留设备上未完成任务引用的旧包版本。
+- C++ 动作基类增加了虚方法。升级后应重新编译使用 NebulaBT 的 C++ 模块。
+
+### 验证
+
+- Linux x86-64 上的精简版、Groot2 + YAML 版和 ASan/UBSan 版各通过 14 项 CTest。当前环境下关闭了泄漏检测。
+- 安装后以独立 CMake 工程链接运行，并用安装后的 CLI 验证了版本号和设备操作恢复预演。
+- 设备恢复和并发压测各重复通过 25 轮。设备操作采用模拟适配器，RK3566 实机验证待进行。
+
+## [1.3.0] - 功能阶段，随 1.4.0 交付
+
+### 新增
+
+- `Engine::publishSignal()` 和 `WaitForSignal`。信号按键保留最新 JSON 值，支持匹配后唤醒等待任务。
+- `Engine::setDurableJournalSink()`、`NebulaAction::operationId()`、`recover()` 和 `NebulaCtx::operationKey()`。启用后先持久化意图，再发送设备调用。恢复时回填已提交结果，未提交的意图由适配器用原键核对设备。
+- `TaskSpec.compensation_timeout_ms` 启用异步补偿和 `COMPENSATING` 状态。补偿按逆序等待回调，单步超时或失败后记录结果并继续。整个补偿阶段保留任务资源。
+
+### 行为边界
+
+- 信号适合设备状态，等待方读取最新值。应用需要保留每次变化时，应使用自己的事件队列。
+- 操作键依赖适配器实现的设备查询或幂等处理。恢复时，适配器通过 `recover()` 明确处理结果未知的调用。
+- 异步补偿默认关闭。日志保留补偿进度供诊断，跨进程核对设备副作用使用持久化操作接口。
+
+## [1.2.0] - 2026-12-06
+
+### Added
+
+- Priority/FIFO resource queue with all-or-nothing acquisition and reservations for earlier conflicting requests.
+- Cooperative preemption and operator pause/resume. `YieldPoint` releases leases at an explicit tree boundary, and `NebulaCtx::onHandoffRequested` lets a device adapter initiate asynchronous stop.
+- `PAUSING`, `PAUSED` and `STOPPING` task states, plus handoff events in the journal.
+- Delivery and recharge tree pack demonstrating stop acknowledgement, resource transfer and automatic continuation, with regression coverage.
+
+## [1.1.1] - 2026-12-06
+
+### Fixed
+
+- 保留已接收任务的完成与取消通知，为任务级定时器预留容量，并在终态时回收定时器。
+- 拒绝重复活动任务 ID，按每次节点激活隔离异步完成回调。
+- 树包恢复精确匹配包名与版本，检查点保留结构化黑板类型，journal 可修复撕裂尾帧后续写。
+- 增加 BT.CPP 原生计时节点唤醒适配，修复 JSON schema 与 LLM 超时端口。
+- 修复安装后的 CMake 依赖解析、yaml-cpp 0.8 目标链接和无系统 tinyxml2 时的 CLI 构建。
+- 新增独立安装消费测试、调度和恢复回归用例，以及配送示例中的超时和取消场景。
+
+### Previous changes in this release
 
 ### Fixed
 

@@ -2,15 +2,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 
 namespace nebulabt {
 
 namespace {
-uint64_t steadyNowMs() {
-  return static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::steady_clock::now().time_since_epoch())
-          .count());
+uint64_t deadlineAfter(uint64_t now, std::chrono::milliseconds delay) {
+  const auto ms = static_cast<uint64_t>(std::max<int64_t>(0, delay.count()));
+  return now + std::min(ms, std::numeric_limits<uint64_t>::max() - now);
 }
 } // namespace
 
@@ -24,28 +23,31 @@ void Scheduler::setVirtualClock(std::shared_ptr<VirtualClock> clock) {
 }
 
 void Scheduler::start() {
-  {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (!stopped_) {
-      return; // already running
-    }
-    stopped_ = false;
-  }
-  running_.store(true);
+  std::lock_guard<std::mutex> lk(mu_);
+  if (!stopped_) return;
+  stopped_ = false;
+  draining_ = false;
   thread_ = std::thread(&Scheduler::loop, this);
+  running_.store(true);
 }
 
 void Scheduler::stop() {
   {
     std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_) {
-      return;
-    }
+    if (stopped_) return;
     stopped_ = true;
   }
   cv_.notify_all();
-  if (thread_.joinable()) {
-    thread_.join();
+  if (thread_.joinable()) thread_.join();
+
+  std::deque<QueuedJob> abandonedJobs;
+  TimerQueue abandonedTimers;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    abandonedJobs.swap(jobs_);
+    abandonedTimers.swap(timers_);
+    timer_index_.clear();
+    pending_jobs_ = 0;
   }
   running_.store(false);
 }
@@ -57,166 +59,188 @@ void Scheduler::setLimits(size_t max_jobs, size_t max_timers) {
 }
 
 bool Scheduler::post(Job job) {
+  return enqueue(std::move(job), true);
+}
+
+bool Scheduler::postInternal(Job job) {
+  return enqueue(std::move(job), false);
+}
+
+bool Scheduler::enqueue(Job job, bool counted) {
   {
     std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_ || draining_) {
-      std::fprintf(stderr,
-                   "[nebulabt] Scheduler::post after stop/during drain, job dropped\n");
+    if (stopped_ || draining_ ||
+        (counted && max_jobs_ && pending_jobs_ >= max_jobs_)) {
       return false;
     }
-    if (max_jobs_ > 0 && jobs_.size() >= max_jobs_) {
-      std::fprintf(stderr,
-                   "[nebulabt] Scheduler::post rejected: queue full (%zu >= %zu)\n",
-                   jobs_.size(), max_jobs_);
-      return false;
-    }
-    jobs_.push_back(std::move(job));
+    jobs_.push_back({std::move(job), counted});
+    if (counted) ++pending_jobs_;
   }
-  cv_.notify_one();
+  cv_.notify_all();
+  return true;
+}
+
+uint64_t Scheduler::nowLocked() const {
+  if (vclock_) return vclock_->nowMs();
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+      Clock::now().time_since_epoch()).count());
+}
+
+uint64_t Scheduler::nowMs() {
+  std::lock_guard<std::mutex> lk(mu_);
+  return nowLocked();
+}
+
+Scheduler::TimerId Scheduler::insertTimer(TimerSpec timer) {
+  if (timer.repeat && timer.delay.count() <= 0) {
+    timer.delay = std::chrono::milliseconds(1);
+  }
+  const auto id = ++timer_seq_;
+  const auto deadline = deadlineAfter(nowLocked(), timer.delay);
+  auto it = timers_.emplace(std::make_pair(deadline, id), std::move(timer)).first;
+  timer_index_.emplace(id, it);
+  return id;
+}
+
+bool Scheduler::postTask(Job job, std::vector<TimerSpec> timers,
+                         std::vector<TimerId>& timerIds) {
+  timerIds.reserve(timers.size());
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (stopped_ || draining_ ||
+        (max_jobs_ && pending_jobs_ >= max_jobs_) ||
+        (max_timers_ && !timers.empty() &&
+         (timers_.size() >= max_timers_ || timers.size() > max_timers_ - timers_.size()))) {
+      return false;
+    }
+    for (auto& timer : timers) timerIds.push_back(insertTimer(std::move(timer)));
+    jobs_.push_back({std::move(job), true});
+    ++pending_jobs_;
+  }
+  cv_.notify_all();
   return true;
 }
 
 bool Scheduler::callLater(std::chrono::milliseconds delay, Job job) {
+  return schedule({delay, std::move(job)}) != 0;
+}
+
+Scheduler::TimerId Scheduler::schedule(TimerSpec timer) {
+  TimerId id;
   {
     std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_ || draining_) {
-      std::fprintf(stderr,
-                   "[nebulabt] Scheduler::callLater after stop/during drain, job dropped\n");
-      return false;
+    if (stopped_ || draining_ || (max_timers_ && timers_.size() >= max_timers_)) {
+      return 0;
     }
-    if (max_timers_ > 0 && timers_.size() >= max_timers_) {
-      std::fprintf(stderr,
-                   "[nebulabt] Scheduler::callLater rejected: timers full (%zu >= %zu)\n",
-                   timers_.size(), max_timers_);
-      return false;
-    }
-    const uint64_t now =
-        vclock_ ? vclock_->nowMs()
-                : steadyNowMs();
-    timers_.push(Timer{now + static_cast<uint64_t>(delay.count()),
-                       ++timer_seq_, std::move(job)});
+    id = insertTimer(std::move(timer));
   }
-  cv_.notify_one();
-  return true;
+  cv_.notify_all();
+  return id;
+}
+
+void Scheduler::cancelTimer(TimerId id) {
+  TimerQueue::node_type canceled;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    const auto it = timer_index_.find(id);
+    if (it == timer_index_.end()) return;
+    canceled = timers_.extract(it->second);
+    timer_index_.erase(it);
+  }
+  cv_.notify_all();
+}
+
+bool Scheduler::idleLocked() const {
+  return jobs_.empty() && !in_flight_ &&
+         (timers_.empty() || timers_.begin()->first.first > nowLocked());
 }
 
 bool Scheduler::advanceVirtualTime(uint64_t ms) {
-  {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (!vclock_ || stopped_ || draining_) {
-      return false;
-    }
-    if (std::this_thread::get_id() == loop_tid_) {
-      // 从调度线程自身调用(如动作内部调 engine.advanceTime):
-      // 两阶段"等队列排空"会等自己,无限死锁——直接拒绝
-      return false;
-    }
-  }
-  // 相位 1:在"当前"虚拟时刻排空已排队作业(如 submit 的首次 tick)。
-  // 否则它们会在时钟推进后才执行,活动戳等时间观测被记到未来
-  {
-    std::unique_lock<std::mutex> lk(mu_);
-    cv_.wait(lk, [&] { return jobs_.empty() && in_flight_.load() == 0; });
-  }
-  {
-    std::lock_guard<std::mutex> lk(mu_);
-    vclock_->advance(ms);
-    const uint64_t now = vclock_->nowMs();
-    std::vector<Job> due;
-    while (!timers_.empty() && timers_.top().deadline_ms <= now) {
-      due.push_back(timers_.top().job);
-      timers_.pop();
-    }
-    // 到期定时器按(到期时间,注册序)插队:它们在虚拟时间上更早
-    jobs_.insert(jobs_.begin(), std::make_move_iterator(due.rbegin()),
-                 std::make_move_iterator(due.rend()));
-  }
-  cv_.notify_one();
-  {
-    // 相位 2:等待到期作业及其级联(它们可能 post 后续作业/注册新定时器)
-    // 全部执行完:advance 返回后确定性成立,测试无需真实 sleep。
-    // 虚拟模式下定时器不经真实时间触发,级联必然有穷。
-    std::unique_lock<std::mutex> lk(mu_);
-    cv_.wait(lk, [&] { return jobs_.empty() && in_flight_.load() == 0; });
-  }
-  return true;
+  std::unique_lock<std::mutex> lk(mu_);
+  if (!vclock_ || std::this_thread::get_id() == loop_tid_) return false;
+  const auto ready = [&] { return stopped_ || draining_ || idleLocked(); };
+  cv_.wait(lk, ready);
+  if (stopped_ || draining_) return false;
+  vclock_->advance(ms);
+  cv_.notify_all();
+  cv_.wait(lk, ready);
+  return !stopped_ && !draining_;
 }
 
 void Scheduler::drainAndStop() {
+  TimerQueue abandonedTimers;
   {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_) {
-      return;
-    }
-    draining_ = true;  // 拒绝新投递;调度线程继续排空队列
-    // 未触发定时器直接丢弃:销毁路径上的策略定时器已无意义
-    timers_ = {};
-  }
-  cv_.notify_all();
-  {
-    // 等队列排空且在飞 job 完成(它们可能投递收尾作业,已拒绝但无碍)
     std::unique_lock<std::mutex> lk(mu_);
-    cv_.wait(lk, [&] { return jobs_.empty() && in_flight_.load() == 0; });
+    if (stopped_) return;
+    draining_ = true;
+    abandonedTimers.swap(timers_);
+    timer_index_.clear();
+    cv_.notify_all();
+    cv_.wait(lk, [&] { return jobs_.empty() && !in_flight_; });
     stopped_ = true;
   }
   cv_.notify_all();
-  if (thread_.joinable()) {
-    thread_.join();
-  }
+  if (thread_.joinable()) thread_.join();
   running_.store(false);
 }
 
 void Scheduler::loop() {
   std::unique_lock<std::mutex> lk(mu_);
   loop_tid_ = std::this_thread::get_id();
-  while (true) {
-    if (stopped_) {
-      return;
-    }
-    if (!jobs_.empty()) {
-      auto job = std::move(jobs_.front());
-      jobs_.pop_front();
-      lk.unlock();
-      runGuarded(job);
-      lk.lock();
-      continue;
-    }
-    // 虚拟时钟模式下定时器永远不经真实时间触发(只由 advanceVirtualTime
-    // 物化为作业);真实模式由调度线程等待最近到期定时器
-    if (!vclock_ && !timers_.empty()) {
-      const uint64_t now = steadyNowMs();
-      const uint64_t next = timers_.top().deadline_ms;
-      if (now >= next) {
-        auto timer = timers_.top();
-        timers_.pop();
-        lk.unlock();
-        runGuarded(timer.job);
-        lk.lock();
-        continue;
+  bool lastWasTimer = false;
+  while (!stopped_) {
+    Job job;
+    const auto now = nowLocked();
+    auto timer = timers_.begin();
+    if (timer != timers_.end() && timer->first.first <= now &&
+        (!lastWasTimer || jobs_.empty())) {
+      lastWasTimer = true;
+      const auto id = timer->first.second;
+      if (timer->second.repeat) {
+        job = timer->second.job;
+        auto entry = timers_.extract(timer);
+        entry.key().first = deadlineAfter(now, entry.mapped().delay);
+        timer_index_.at(id) = timers_.insert(std::move(entry)).position;
+      } else {
+        job = std::move(timer->second.job);
+        timer_index_.erase(id);
+        timers_.erase(timer);
       }
-      const auto nextTp =
-          std::chrono::steady_clock::time_point(
-              std::chrono::milliseconds(next));
-      cv_.wait_until(lk, nextTp);
+    } else if (!jobs_.empty()) {
+      lastWasTimer = false;
+      job = std::move(jobs_.front().job);
+      if (jobs_.front().counted) --pending_jobs_;
+      jobs_.pop_front();
+    } else {
+      if (vclock_ || timer == timers_.end()) {
+        cv_.wait(lk);
+      } else {
+        const auto next = timer->first.first;
+        const auto wait_ms = std::min<uint64_t>(next - now, 86400000);
+        cv_.wait_for(lk, std::chrono::milliseconds(wait_ms));
+      }
       continue;
     }
-    cv_.wait(lk);
+
+    in_flight_ = true;
+    lk.unlock();
+    runGuarded(job);
+    job = nullptr;
+    lk.lock();
+    in_flight_ = false;
+    cv_.notify_all();
   }
+  loop_tid_ = {};
 }
 
 void Scheduler::runGuarded(const Job& job) {
-  in_flight_.fetch_add(1);
   try {
-    if (job) {
-      job();
-    }
+    if (job) job();
   } catch (const std::exception& e) {
     std::fprintf(stderr, "[nebulabt] Scheduler job exception: %s\n", e.what());
   } catch (...) {
     std::fprintf(stderr, "[nebulabt] Scheduler job unknown exception\n");
   }
-  in_flight_.fetch_sub(1);
-  cv_.notify_all();  // drainAndStop 的等待方
 }
 
 } // namespace nebulabt

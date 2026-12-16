@@ -13,11 +13,14 @@
 #include "nebulabt/core/failure.hpp"
 #include <behaviortree_cpp/action_node.h>
 #include <behaviortree_cpp/bt_factory.h>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
 
 namespace nebulabt {
+
+class LlmDecision;
 
 namespace detail {
 class BridgeNode;
@@ -70,11 +73,25 @@ public:
   /// 与 inRef 组合支持动态键访问;常规数据流仍应走端口
   nlohmann::json peek(const std::string& blackboardKey) const;
 
+  /// Register during start() before returning RUNNING. This handler is invoked
+  /// once per activation on the scheduler thread when handoff is requested.
+  /// Start the device stop asynchronously and call the original Done only when
+  /// the operation is safe to leave. The tree then decides where to yield.
+  void onHandoffRequested(std::function<void()> handler) {
+    handoff_handler_ = std::move(handler);
+  }
+
+  /// Stable key for an opted-in operation. Pass it to the device on start and recovery.
+  const std::string& operationKey() const { return operation_key_; }
+
   const std::string& taskId() const { return task_id_; }
   const std::string& taskType() const { return task_type_; }
 
 private:
   friend class detail::BridgeNode;
+  friend class LlmDecision;
+  std::function<bool(std::chrono::milliseconds, std::function<void()>)> scheduleTimer_;
+  std::function<void()> handoff_handler_;
   NebulaCtx(BT::TreeNode& node, std::shared_ptr<FailureLog> failures,
             std::string taskId, std::string taskType,
             std::shared_ptr<FailureCodeTable> codes);
@@ -82,6 +99,7 @@ private:
   BT::TreeNode* node_;
   std::shared_ptr<FailureLog> failures_;
   std::shared_ptr<FailureCodeTable> codes_;
+  std::string operation_key_;
   std::string task_id_;
   std::string task_type_;
   nlohmann::json inputs_ = nlohmann::json::object();  // 激活时的输入快照
@@ -99,6 +117,17 @@ public:
   /// - 返回 RUNNING:已注册 done,等待完成回调
   /// - 返回 SUCCESS / FAILURE:同步完成
   virtual BT::NodeStatus start(NebulaCtx& ctx, const Done& done) = 0;
+
+  /// Return a stable logical operation ID to opt in. Distinct effects in a task
+  /// must use distinct IDs. Report success via Done and return RUNNING.
+  virtual std::string operationId(const NebulaCtx&) const { return {}; }
+
+  /// Resolve an intent whose previous result was not committed. Query the
+  /// device by operationKey(), or resend the same key to an idempotent adapter.
+  virtual BT::NodeStatus recover(NebulaCtx& ctx, const Done&) {
+    ctx.fail("OPERATION_RECOVERY_REQUIRED", "adapter must reconcile operation " + ctx.operationKey());
+    return BT::NodeStatus::FAILURE;
+  }
 
   /// 取消在途工作(任务取消/树 halt 时回调;同步动作可不实现)
   virtual void halt(NebulaCtx& ctx) { (void)ctx; }

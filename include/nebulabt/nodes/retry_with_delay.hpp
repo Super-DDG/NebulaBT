@@ -11,7 +11,8 @@
 /// - 与 BT.CPP Timeout/装饰器自由组合
 
 #include <behaviortree_cpp/decorator_node.h>
-#include <chrono>
+#include <cstdint>
+#include <memory>
 #include <functional>
 #include <string>
 
@@ -38,7 +39,9 @@ private:
   Scheduler* scheduler_;
   WakeFn wake_;
   int attempts_left_ = 0;
-  std::chrono::steady_clock::time_point budget_start_;
+  uint64_t budget_start_ = 0;
+  uint64_t timer_ = 0;
+  std::shared_ptr<bool> waiting_;
 };
 
 } // namespace nebulabt

@@ -65,6 +65,8 @@ public:
 
   /// 任务失败后由引擎调用:同步执行补偿子树(子节点[1]),返回终态
   BT::NodeStatus executeCompensation();
+  BT::NodeStatus tickCompensation();
+  void haltCompensation();
 
   const std::string& sagaId() const { return saga_id_; }
 

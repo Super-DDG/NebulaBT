@@ -25,8 +25,7 @@
 /// - 失败码:LLM_NO_BRANCHES / LLM_INVALID_BRANCH / LLM_TIMEOUT /
 ///   客户端异常走 ACTION_EXCEPTION;建议 Engine::declareFailureCodes 登记
 /// - 节点级超时:timeout_ms 端口(默认 30000;0 = 关闭,交给任务级
-///   超时/watchdog)。超时经看门狗线程以 LLM_TIMEOUT 失败——LLM 挂起
-///   不应拖死整棵树
+///   超时/watchdog)。请求发出后由调度器计时，到期记录 LLM_TIMEOUT。
 ///
 /// 与 Checkpoint/ReactiveGuard/RetryWithDelay 组合即 agent 骨架:
 /// 决策可恢复、可守护、可重试,explain 就是完整执行轨迹。
@@ -40,7 +39,7 @@ namespace nebulabt {
 
 class LlmDecision : public NebulaAction {
 public:
-  /// LLM 客户端能力接口:发起调用后,在任意线程经 done 返回结果
+  /// 客户端发起异步请求后应立即返回，响应可从任意线程经 done 返回。
   using Client = std::function<void(const nlohmann::json& request, Done done)>;
 
   explicit LlmDecision(Client client);

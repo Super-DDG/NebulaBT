@@ -16,7 +16,10 @@ struct TaskContext;
 struct EngineCore;
 }
 
-enum class TaskState { Queued, Running, Succeeded, Failed, Canceled };
+enum class TaskState { Queued, Running, Succeeded, Failed, Canceled, Pausing, Paused, Stopping, Compensating };
+
+/// Admission policy when a requested resource is in use or has a queued claimant.
+enum class ResourcePolicy { Reject, Queue, Preempt };
 const char* toString(TaskState s);
 inline bool isTerminal(TaskState s) {
   return s == TaskState::Succeeded || s == TaskState::Failed || s == TaskState::Canceled;
@@ -51,13 +54,24 @@ struct TaskSpec {
   /// 忽略灰度策略(恢复重跑必须与原版本一致,恢复路径内部使用)
   std::string pack_version;
   /// 资源仲裁(M5,可选):任务声明占用的互斥资源(如 "gripper","bin_3")。
-  /// 与任一活动任务的声明集有交集 → 提交被拒绝(返回空句柄);
-  /// 任务终态时自动释放。单进程内的任务级互斥,防"两个任务同时抓同一包裹"
+  /// 一次获取全部资源，直到任务终态或到达经确认的交接点。
   std::vector<std::string> resources;
   /// Groot2 实时可视化端口(M7,可选;0 = 关闭):该任务运行期间向
   /// Groot2 GUI 实时推送节点状态(BT.CPP 自带 publisher)。
   /// 每个运行中任务需独立端口;端口被占用时告警并继续(不影响执行)
   uint16_t groot2_port = 0;
+
+  ResourcePolicy resource_policy = ResourcePolicy::Reject;
+  int priority = 0;  // Higher values run first. Equal priorities use submission order.
+  /// Opt into cooperative pause, preemption and stop via tree YieldPoint nodes.
+  bool preemptible = false;
+
+  /// Maximum wait per asynchronous compensation step. Zero keeps legacy behavior.
+  uint64_t compensation_timeout_ms = 0;
+  /// Include node transitions and consumed signal values in the journal.
+  bool trace_nodes = false;
+  /// Optional pack identity when several packs provide the same task type.
+  std::string pack_name;
 };
 
 /// 任务句柄
@@ -86,8 +100,13 @@ public:
   /// 带超时等待;超时返回当前状态(通常仍为 RUNNING)
   TaskState waitFor(std::chrono::milliseconds timeout) const;
 
-  /// 请求取消:halt 整棵树(回调各动作 halt())后进入 Canceled
+  /// 请求取消。true 表示请求已接收，最终状态通过 wait()/state() 查询。
   bool cancel();
+
+  /// Ask a preemptible task to pause at its next YieldPoint.
+  bool pause();
+  /// Return a manually paused task to the resource queue.
+  bool resume();
 
   /// 结构化失败快照
   std::vector<FailureRecord> failures() const;

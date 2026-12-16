@@ -29,16 +29,18 @@ enum class LogLevel { Info, Warn, Error };
 /// 引擎资源上限(M4):0 = 不限。嵌入式/长期运行服务建议显式设置,
 /// 防止失控的任务/回调无界增长吃掉内存
 struct EngineLimits {
-  /// 同时运行(含排队)的最大任务数;超限提交被拒绝并返回空句柄
+  /// 已接收的最大任务数，含排队和暂停。超过上限会拒绝提交。
   size_t max_active_tasks = 0;
-  /// scheduler 作业队列上限;超限投递被拒绝并告警
+  /// 普通调度作业上限。已接收任务的完成通知和取消请求有单独保证。
   size_t max_pending_jobs = 0;
-  /// 未触发定时器上限;超限投递被拒绝并告警
+  /// 定时器上限。任务级策略在提交时预留，容量不足则拒绝提交。
   size_t max_pending_timers = 0;
   /// 单任务内存 journal 事件上限(0 = 不限)。触顶:新事件不再入内存
   /// (sink 落盘不受影响),并告警一次——上限太小会丢检查点事件,
   /// 恢复时已完成段被重执行,按任务事件量调大
   size_t max_journal_events = 1000;
+  /// Maximum number of retained signal keys (0 = unlimited).
+  size_t max_signal_keys = 256;
 };
 
 class Engine {
@@ -46,8 +48,10 @@ public:
   /// 任务终态回调(在调度线程执行,应当快速返回)
   using FinishedCallback = std::function<void(TaskHandle)>;
   using LogCallback = std::function<void(LogLevel, const std::string&)>;
-  /// journal 事件回调(调度线程执行;持久化即在此落盘,每事件一行 JSON)
+  /// journal 事件回调，统一在调度线程串行执行。
   using JournalSink = std::function<void(const JournalEvent&)>;
+  /// Return true after the event reaches the storage durability required by the application.
+  using DurableJournalSink = std::function<bool(const JournalEvent&)>;
   /// watchdog 触发回调(调度线程执行):task_id + 无节点迁移的静默毫秒数
   using WatchdogCallback =
       std::function<void(const std::string& task_id, uint64_t quiet_ms)>;
@@ -100,6 +104,18 @@ public:
 
   /// journal 事件回调(提交/启动/检查点/终态;持久化即在此写文件/DB)
   void setJournalSink(JournalSink cb);
+  void setDurableJournalSink(DurableJournalSink cb);
+
+  /// Retain the latest value and wake tasks waiting for this key. Thread-safe.
+  bool publishSignal(const std::string& name, nlohmann::json value);
+
+  /// Select a loaded version for new submissions and clear that pack's canary.
+  /// Returns false if the requested version is unavailable.
+  bool activatePackVersion(const std::string& pack, const std::string& version);
+
+  /// Verify the exact pack/version and task type referenced by a recovery journal.
+  /// Returns an empty string when the installed pack matches.
+  std::string checkRecoveryPack(const nlohmann::json& journal) const;
 
   /// 日志回调(默认输出到 stderr)
   void setLogger(LogCallback cb);

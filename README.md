@@ -173,7 +173,7 @@ nebula doc      <tree.xml>                 # tree -> mermaid flowchart
 | Example | Industry | Showcases |
 |---|---|---|
 | [hello_tree](examples/hello_tree) | any | 5-minute quick start: sync + async nodes, ForEach, explain |
-| [robot_delivery](examples/robot_delivery) | robotics | data-driven search (N copies → 1), checkpoints, kill-resume, tree pack + schema |
+| [robot_delivery](examples/robot_delivery) | robotics | data-driven search, checkpoint recovery, priority recharge, and drive-base handoff |
 | [game_npc](examples/game_npc) | games | ReactiveFallback priority brain, WhileLoop patrol — and scenario E: LLM-driven decisions where a ReactiveGuard **vetoes the LLM mid-engage** when the player flees |
 | [order_fulfillment](examples/order_fulfillment) | backend | payment fallback chains, retry wall-clock budget, Saga compensation via `Compensable`, schema-validated orders |
 | [zero_compile](examples/zero_compile) | ops/orchestration | a resident host with generic primitives (Log/Wait/SetSlot/CheckSlot) — **new task types at runtime by dropping a pack directory, zero recompilation** |
@@ -181,12 +181,29 @@ nebula doc      <tree.xml>                 # tree -> mermaid flowchart
 Every example asserts its outcomes and runs as a CTest case — they are living
 documentation, not screenshots.
 
+## Resource scheduling
+
+Tasks can queue by priority and request cooperative preemption for shared equipment.
+During preemption, the task retains its resource leases until it reaches a `YieldPoint`.
+The delivery demo covers a recharge task taking over the drive base after navigation
+confirms a stop, followed by the original delivery resuming with the same handle.
+See the [usage guide](docs/USAGE.md) for the action callback and queue policies.
+
+## Device recovery and diagnostics in 1.4
+
+`WaitForSignal` wakes tasks when a retained device value matches. Durable actions
+can reconcile an unfinished request using the original operation key. Async
+compensation keeps resource leases while it waits for results. Use
+`nebula trace` to inspect recorded execution and `nebula replay` to preview
+recovery, with exact pack version preflight and runtime rollback APIs.
+
+See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
+
 ## Status
 
-Core feature set complete (M0–M8) and hardened: 10 test programs
-(unit, concurrency stress, CLI smoke, embedded trees, 200-round randomized
-crash/recovery property test, and a real fork + `SIGKILL` recovery test),
-green under ASan/UBSan in CI, ~90% line coverage
+The default configuration registers 14 CTest cases for unit tests, concurrency
+stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
+and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline
 (~630 ns/tick, [benchmarks](docs/benchmarks.md)).
 See the [roadmap](docs/DESIGN.md#roadmap) for what's next.

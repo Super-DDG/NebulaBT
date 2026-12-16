@@ -29,32 +29,35 @@ void extractFailKeys(NebulaCtx& ctx, nlohmann::json* result) {
 // result(json)中的键按端口类型写回 Output 端口
 void writeResultToOutputs(BT::TreeNode& node, const BT::PortsList& ports,
                           const nlohmann::json& result) {
-  for (const auto& kv : ports) {
-    const std::string& name = kv.first;
-    const BT::PortInfo& info = kv.second;
-    const auto dir = info.direction();
-    if (dir != BT::PortDirection::OUTPUT && dir != BT::PortDirection::INOUT) {
+  for (const auto& [name, info] : ports) {
+    if (info.direction() == BT::PortDirection::INPUT || !result.contains(name)) {
       continue;
     }
-    if (!result.contains(name)) {
-      continue;
-    }
-    const auto& v = result.at(name);
-    try {
-      const auto& t = info.type();
-      if (t == typeid(std::string)) {
-        node.setOutput(name, v.get<std::string>());
-      } else if (t == typeid(double)) {
-        node.setOutput(name, v.get<double>());
-      } else if (t == typeid(int)) {
-        node.setOutput(name, v.get<int>());
-      } else if (t == typeid(bool)) {
-        node.setOutput(name, v.get<bool>());
-      } else {
-        node.setOutput(name, v.dump());
+    const auto& out = static_cast<const BT::TreeNode&>(node).config().output_ports;
+    if (!out.count(name)) continue;
+    const auto& value = result.at(name);
+    const auto write = [&](const auto& typed) {
+      if (auto status = node.setOutput(name, typed); !status) {
+        throw BT::RuntimeError(status.error());
       }
-    } catch (const std::exception&) {
-      node.setOutput(name, v.dump());
+    };
+    const auto& type = info.type();
+    if (type == typeid(std::string)) {
+      write(value.get<std::string>());
+    } else if (type == typeid(double)) {
+      write(value.get<double>());
+    } else if (type == typeid(int)) {
+      write(value.get<int>());
+    } else if (type == typeid(int64_t)) {
+      write(value.get<int64_t>());
+    } else if (type == typeid(bool)) {
+      write(value.get<bool>());
+    } else if (type == typeid(nlohmann::json)) {
+      write(value);
+    } else if (type == typeid(std::vector<std::string>)) {
+      write(value.get<std::vector<std::string>>());
+    } else {
+      write(value.dump());
     }
   }
 }
@@ -62,10 +65,8 @@ void writeResultToOutputs(BT::TreeNode& node, const BT::PortsList& ports,
 } // namespace
 
 BridgeNode::BridgeNode(const std::string& name, const BT::NodeConfig& config,
-                       NebulaActionPtr action, Scheduler* scheduler,
-                       EngineCore* core)
-  : BT::StatefulActionNode(name, config), action_(std::move(action)),
-    scheduler_(scheduler), core_(core), slot_(std::make_shared<Slot>()) {}
+                       NebulaActionPtr action, EngineCore* core)
+  : BT::StatefulActionNode(name, config), action_(std::move(action)), core_(core) {}
 
 BT::PortsList BridgeNode::providedPorts() { return {}; }
 
@@ -76,19 +77,81 @@ struct BridgeNode::PendingResult {
 
 struct BridgeNode::Slot {
   std::mutex mu;
-  bool ready = false;
+  bool settled = false;
   std::unique_ptr<PendingResult> data;
 };
 
+bool BridgeNode::persistOperation(const char* event, const TaskContext& task,
+                                  const nlohmann::json& result) {
+  auto data = nlohmann::json{{"id", operation_id_}, {"node", fullPath()},
+                            {"action", registrationName()}, {"key", ctx_->operationKey()}};
+  if (result.is_object()) data["result"] = result;
+  auto current = task_.lock();
+  if (!current || !task.submission_persisted ||
+      !core_->appendJournal(current, event, std::move(data), true)) {
+    ctx_->fail("OPERATION_JOURNAL_WRITE_FAILED", "cannot persist " + std::string(event));
+    return false;
+  }
+  return true;
+}
+
+BT::NodeStatus BridgeNode::startAction() {
+  operation_id_ = action_->operationId(*ctx_);
+  if (operation_id_.empty()) return action_->start(*ctx_, makeDone());
+
+  auto task = task_.lock();
+  if (!task || task->recovery_id.empty()) {
+    ctx_->fail("OPERATION_LINEAGE_REQUIRED", "operation requires a task recovery lineage");
+    return BT::NodeStatus::FAILURE;
+  }
+
+  const auto found = task->operations.find(operation_id_);
+  const bool recovering = found != task->operations.end();
+  if (recovering && (found->second.node != fullPath() ||
+                     found->second.action != registrationName())) {
+    ctx_->fail("OPERATION_ID_CONFLICT", "operation ID belongs to a different action: " + operation_id_);
+    return BT::NodeStatus::FAILURE;
+  }
+  ctx_->operation_key_ = recovering ? found->second.key
+      : nlohmann::json::array({task->recovery_id, operation_id_}).dump();
+  if (recovering && found->second.committed) {
+    if (!persistOperation("operation_committed", *task, found->second.result)) {
+      return BT::NodeStatus::FAILURE;
+    }
+    writeResultToOutputs(*this, action_->providedPorts(), found->second.result);
+    core_->appendJournal(task, "operation_restored", {{"id", operation_id_}, {"node", fullPath()}});
+    return BT::NodeStatus::SUCCESS;
+  }
+
+  if (!persistOperation("operation_intent", *task)) return BT::NodeStatus::FAILURE;
+  if (!recovering) {
+    task->operations.emplace(operation_id_,
+        OperationRecord{fullPath(), registrationName(), ctx_->operationKey(), nullptr, false});
+  }
+  const auto status = recovering ? action_->recover(*ctx_, makeDone())
+                                 : action_->start(*ctx_, makeDone());
+  if (status == BT::NodeStatus::SUCCESS) {
+    ctx_->fail("OPERATION_RESULT_REQUIRED", "durable action must report success via Done");
+    return BT::NodeStatus::FAILURE;
+  }
+  return status;
+}
+
 BT::NodeStatus BridgeNode::onStart() {
   initCtx();
+  slot_ = std::make_shared<Slot>();
+  ctx_->scheduleTimer_ = [this](auto delay, auto job) {
+    timer_ = core_->scheduler.schedule({delay, std::move(job)});
+    return timer_ != 0;
+  };
   failCountAtStart_ =
       (ctx_ && ctx_->failures_) ? ctx_->failures_->size() : 0;
   BT::NodeStatus status = BT::NodeStatus::FAILURE;
   try {
-    status = action_->start(*ctx_, makeDone());
+    status = startAction();
   } catch (const std::exception& e) {
     ctx_->fail("ACTION_EXCEPTION", e.what());
+    clearPending();
     return BT::NodeStatus::FAILURE;
   }
   if (status != BT::NodeStatus::RUNNING) {
@@ -98,14 +161,61 @@ BT::NodeStatus BridgeNode::onStart() {
       maybeAutoRecordFailure();
     }
   }
+  if (status == BT::NodeStatus::RUNNING && ctx_->handoff_handler_) {
+    if (auto task = task_.lock(); task && task->preemptible) {
+      auto handler = std::move(ctx_->handoff_handler_);
+      auto weak = std::weak_ptr<Slot>(slot_);
+      task->handoff_handlers.emplace(this, [weak, handler = std::move(handler)] {
+        const auto slot = weak.lock();
+        if (!slot) return;
+        {
+          std::lock_guard<std::mutex> lock(slot->mu);
+          if (slot->settled) return;
+        }
+        handler();
+      });
+    }
+  }
   return status;
 }
 
 BT::NodeStatus BridgeNode::onRunning() {
   // done 已回调:应用结果并返回终态
   if (auto result = takePending()) {
-    extractFailKeys(*ctx_, &result->result);
-    writeResultToOutputs(*this, action_->providedPorts(), result->result);
+    clearPending();
+    if (result->status != BT::NodeStatus::SUCCESS &&
+        result->status != BT::NodeStatus::FAILURE) {
+      ctx_->fail("INVALID_ACTION_STATUS", "done must report SUCCESS or FAILURE");
+      return BT::NodeStatus::FAILURE;
+    }
+    if (!operation_id_.empty() && result->status == BT::NodeStatus::SUCCESS) {
+      auto task = task_.lock();
+      if (result->result.is_null()) result->result = nlohmann::json::object();
+      if (!task || !result->result.is_object()) {
+        ctx_->fail("OPERATION_RESULT_REQUIRED", "durable action result must be an object");
+        return BT::NodeStatus::FAILURE;
+      }
+      if (!persistOperation("operation_committed", *task, result->result)) {
+        return BT::NodeStatus::FAILURE;
+      }
+      auto& operation = task->operations.at(operation_id_);
+      operation.result = std::move(result->result);
+      operation.committed = true;
+    }
+    try {
+      auto& outputs = result->result;
+      if (!operation_id_.empty() && result->status == BT::NodeStatus::SUCCESS) {
+        const auto task = task_.lock();
+        writeResultToOutputs(*this, action_->providedPorts(),
+                             task->operations.at(operation_id_).result);
+      } else {
+        extractFailKeys(*ctx_, &outputs);
+        writeResultToOutputs(*this, action_->providedPorts(), outputs);
+      }
+    } catch (const std::exception& error) {
+      ctx_->fail("PORT_OUTPUT_ERROR", error.what());
+      return BT::NodeStatus::FAILURE;
+    }
     if (result->status == BT::NodeStatus::FAILURE) {
       // __fail_code 已记录失败:size 变化,此处自动跳过兜底记录
       maybeAutoRecordFailure();
@@ -117,28 +227,36 @@ BT::NodeStatus BridgeNode::onRunning() {
 }
 
 void BridgeNode::onHalted() {
+  clearPending();
   if (ctx_) {
     try {
       action_->halt(*ctx_);
     } catch (...) {
     }
   }
-  clearPending();
 }
 
 std::unique_ptr<BridgeNode::PendingResult> BridgeNode::takePending() {
   std::lock_guard<std::mutex> lk(slot_->mu);
-  if (!slot_->ready) {
-    return nullptr;
-  }
-  slot_->ready = false;
   return std::move(slot_->data);
 }
 
 void BridgeNode::clearPending() {
-  std::lock_guard<std::mutex> lk(slot_->mu);
-  slot_->ready = false;
-  slot_->data.reset();
+  if (auto task = task_.lock(); task && task->preemptible) {
+    task->handoff_handlers.erase(this);
+  }
+  if (slot_) {
+    {
+      std::lock_guard<std::mutex> lk(slot_->mu);
+      slot_->settled = true;
+      slot_->data.reset();
+    }
+    slot_.reset();
+  }
+  if (timer_) {
+    core_->scheduler.cancelTimer(timer_);
+    timer_ = 0;
+  }
 }
 
 /// 失败自动捕获:动作返回 FAILURE 却没有调用 ctx.fail() 时,
@@ -158,11 +276,10 @@ void BridgeNode::initCtx() {
   std::string taskType;
   nlohmann::json inputs = nlohmann::json::object();
   if (auto bb = config().blackboard) {
-    const bool idOk = bb->get("task_id", taskId);
-    (void)bb->get("task_type", taskType);
+    const bool idOk = bb->get("@task_id", taskId);
+    (void)bb->get("@task_type", taskType);
     if (!idOk && core_) {
-      // 失败记录经 findFailures(taskId) 路由:task_id 读不到 = 本任务
-      // 的结构化失败全部静默丢失,必须可见而非默默降级
+      // 无任务身份时无法关联本次动作的失败记录。
       core_->logf(LogLevel::Warn,
                   "BridgeNode '" + name() + "': task_id not readable from "
                   "blackboard (failure recording disabled for this task)");
@@ -183,14 +300,9 @@ void BridgeNode::initCtx() {
       inputs[port] = remap;    // 字面量
     }
   }
-  task_id_ = taskId;
-  // 直接 new(NebulaCtx 构造私有,friend 本类;make_unique 的实例化
-  // 上下文不继承 friend 权限,不能用于私有构造)
-  // 注意:findFailures(taskId) 依赖 taskId 的值,而同一调用里的
-  // std::move(taskId) 与它**求值顺序未指定**——gcc-12 下 move 先行,
-  // findFailures 收到空串,failures_ 为 null,ctx.fail 全部静默丢失
-  // (CI gcc-12 Release 抓获,DIAG failures.size=0 实证)。先取出再 move。
-  auto failures = core_->findFailures(taskId);
+  auto task = core_->findTask(taskId);
+  task_ = task;
+  auto failures = task ? task->failures : nullptr;
   ctx_.reset(new NebulaCtx(*this, std::move(failures),
                            std::move(taskId), std::move(taskType),
                            core_->failure_codes));
@@ -198,20 +310,20 @@ void BridgeNode::initCtx() {
 }
 
 Done BridgeNode::makeDone() {
-  auto slot = slot_;
-  auto core = core_->shared_from_this();
-  auto taskId = task_id_;
-  return [slot, core, taskId](BT::NodeStatus status, nlohmann::json result) {
+  const auto slot = std::weak_ptr<Slot>(slot_);
+  const auto core = core_->weak_from_this();
+  const auto task = task_;
+  return [slot, core, task](BT::NodeStatus status, nlohmann::json result) {
+    auto activation = slot.lock();
+    if (!activation) return;
     {
-      std::lock_guard<std::mutex> lk(slot->mu);
-      if (slot->ready) {
-        return; // 重复回调,只认第一次
-      }
-      slot->data = std::make_unique<PendingResult>(
+      std::lock_guard<std::mutex> lk(activation->mu);
+      if (activation->settled) return;
+      activation->data = std::make_unique<PendingResult>(
           PendingResult{status, std::move(result)});
-      slot->ready = true;
+      activation->settled = true;
     }
-    core->scheduler.post([core, taskId] { core->tickTask(taskId); });
+    if (auto engine = core.lock()) engine->requestTick(task.lock());
   };
 }
 

@@ -23,6 +23,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -44,6 +45,8 @@ struct MockWorld {
   int grasp_attempts = 0;
   int handover_fail_times = 0;  // 前 N 次递交失败(演示检查点恢复)
   int handover_attempts = 0;
+  std::promise<Done>* paused_navigation = nullptr;
+  std::promise<Done>* paused_grasp = nullptr;
 
   int countAt(const std::string& loc, const std::string& prompt) const {
     auto it = vision.find(loc);
@@ -137,6 +140,10 @@ public:
       ctx.fail("NAV_POINT_UNKNOWN", "unknown navigation point: " + pointId);
       return BT::NodeStatus::FAILURE;
     }
+    if (world_->paused_navigation) {
+      world_->paused_navigation->set_value(done);
+      return BT::NodeStatus::RUNNING;
+    }
     std::thread([done] {
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       done(BT::NodeStatus::SUCCESS, {});
@@ -221,6 +228,10 @@ public:
   }
   BT::NodeStatus start(NebulaCtx& ctx, const Done& done) override {
     const int attempt = ++world_->grasp_attempts;
+    if (world_->paused_grasp) {
+      world_->paused_grasp->set_value(done);
+      return BT::NodeStatus::RUNNING;
+    }
     if (attempt <= world_->grasp_fail_times) {
       ctx.fail("GRASP_FAILED",
                "gripper timeout, attempt " + std::to_string(attempt));
@@ -300,21 +311,23 @@ static nlohmann::json lastJournal = nlohmann::json::array();
     }                                                                          \
   } while (0)
 
-static TaskState runDelivery(Engine& engine, MockWorld& world,
-                             const std::string& item,
-                             const std::string& location, int graspRetry,
-                             nlohmann::json resumeJournal = {}) {
+static TaskSpec deliverySpec(const std::string& item, const std::string& location,
+                             int graspRetry) {
   TaskSpec spec;
   spec.task_type = "DELIVER_ORDER";
-  spec.timeout_ms = 60000;  // 任务级超时兜底(策略引擎)
-
-  // schema/timeout 由 pack 声明(M3):提交时自动合并,无需业务代码重复
   spec.slots["target_item"] = item;
   spec.slots["target_location"] = location;
   spec.slots["grasp_retry"] = graspRetry;
-  spec.resume_journal = std::move(resumeJournal);
+  return spec;
+}
 
+static TaskState runDelivery(Engine& engine, const std::string& item,
+                             const std::string& location, int graspRetry,
+                             nlohmann::json resumeJournal = nlohmann::json::array()) {
+  auto spec = deliverySpec(item, location, graspRetry);
+  spec.resume_journal = std::move(resumeJournal);
   auto task = engine.submitTask(spec);
+  CHECK(bool(task));
   const TaskState state = task.wait();
 
   std::cout << "  state: " << toString(state) << "\n";
@@ -333,10 +346,62 @@ static TaskState runDelivery(Engine& engine, MockWorld& world,
 }
 
 
-int main() {
-  auto world = std::make_shared<MockWorld>();
-  Engine engine;
+struct HandoffDemo {
+  std::promise<void> driving;
+  std::promise<Done> stopRequest;
+  std::promise<Done> charging;
+  int navigation_starts = 0;
+  bool charged = false;
+};
 
+class DriveToPickup : public NebulaAction {
+public:
+  explicit DriveToPickup(std::shared_ptr<HandoffDemo> demo) : demo_(std::move(demo)) {}
+  BT::PortsList providedPorts() const override {
+    return {BT::OutputPort<bool>("arrived")};
+  }
+
+  BT::NodeStatus start(NebulaCtx& ctx, const Done& done) override {
+    if (++demo_->navigation_starts == 1) {
+      demo_->driving.set_value();
+      ctx.onHandoffRequested([demo = demo_, done] {
+        // A real adapter would send stop to the navigation module here and call
+        // Done after the module confirms the stopped operation.
+        demo->stopRequest.set_value(done);
+      });
+      return BT::NodeStatus::RUNNING;
+    }
+    if (!demo_->charged) {
+      ctx.fail("BATTERY_LOW", "navigation cannot resume before charging is complete");
+      return BT::NodeStatus::FAILURE;
+    }
+    ctx.out("arrived", true);
+    return BT::NodeStatus::SUCCESS;
+  }
+
+private:
+  std::shared_ptr<HandoffDemo> demo_;
+};
+
+class RechargeBattery : public NebulaAction {
+public:
+  explicit RechargeBattery(std::shared_ptr<HandoffDemo> demo) : demo_(std::move(demo)) {}
+  BT::PortsList providedPorts() const override { return {}; }
+
+  BT::NodeStatus start(NebulaCtx&, const Done& done) override {
+    demo_->charging.set_value(done);
+    return BT::NodeStatus::RUNNING;
+  }
+
+private:
+  std::shared_ptr<HandoffDemo> demo_;
+};
+
+static void configureEngine(Engine& engine, const std::shared_ptr<MockWorld>& world,
+                            const std::string& packDir,
+                            std::shared_ptr<HandoffDemo> demo = std::make_shared<HandoffDemo>()) {
+  engine.registerAction("DriveToPickup", std::make_shared<DriveToPickup>(demo));
+  engine.registerAction("RechargeBattery", std::make_shared<RechargeBattery>(demo));
   engine.registerAction("CheckAdapters", std::make_shared<CheckAdapters>());
   engine.registerAction("ResolveItem", std::make_shared<ResolveItem>());
   engine.registerAction("PlanLocations", std::make_shared<PlanLocations>());
@@ -354,18 +419,26 @@ int main() {
 
   // M3:树包加载即全量校验(树可解析 + schema 数据流);任务按 task_type
   // 从 pack 解析树文件与默认策略(schema/timeout),不再内嵌 XML
-  engine.loadPack(ROBOT_DELIVERY_PACK_DIR);
+  engine.loadPack(packDir);
+}
+
+int main(int argc, char** argv) {
+  const std::string packDir = argc > 1 ? argv[1] : ROBOT_DELIVERY_PACK_DIR;
+  const std::string handoffPackDir = argc > 2 ? argv[2] : ROBOT_HANDOFF_PACK_DIR;
+  auto world = std::make_shared<MockWorld>();
+  Engine engine;
+  configureEngine(engine, world, packDir);
 
   // 场景 A:递送水瓶(实际在 shelf_b);shelf_a 未找到被跳过,抓取失败 2 次后挽回
   std::cout << "=== Scenario A: deliver water_bottle (grasp fails twice) ===\n";
   world->vision["shelf_b"]["water bottle"] = 2;
   world->grasp_fail_times = 2;
-  const TaskState stateA = runDelivery(engine, *world, "water_bottle", "", 5);
+  const TaskState stateA = runDelivery(engine, "water_bottle", "", 5);
 
   // 场景 B:递送不存在的物品:所有地点 NOT_FOUND -> FAILED
   std::cout << "\n=== Scenario B: deliver toy_duck (does not exist) ===\n";
   world->reset();
-  const TaskState stateB = runDelivery(engine, *world, "toy_duck", "", 3);
+  const TaskState stateB = runDelivery(engine, "toy_duck", "", 3);
 
   // 场景 C(M2):递交段失败 -> 带 journal 恢复重跑
   // 第一轮:搜寻/抓取正常,递交时"接收人没准备好" -> FAILED
@@ -374,15 +447,92 @@ int main() {
   world->vision["shelf_b"]["water bottle"] = 2;
   world->handover_fail_times = 1;
   const int graspsBefore = 0;
-  const TaskState stateC1 = runDelivery(engine, *world, "water_bottle", "", 3);
+  const TaskState stateC1 = runDelivery(engine, "water_bottle", "", 3);
   const int graspsAfterRun1 = world->grasp_attempts;
   CHECK(graspsAfterRun1 > graspsBefore);
 
   // 第二轮:同一棵树 + 上一轮 journal -> search_done/grasp_done 检查点命中,
   // 搜寻与抓取整体跳过(黑板快照恢复),只重跑递交段 -> SUCCEEDED
-  const TaskState stateC2 = runDelivery(engine, *world, "water_bottle", "", 3,
-                                        lastJournal);
+  Engine restarted;
+  configureEngine(restarted, world, packDir);
+  const TaskState stateC2 = runDelivery(restarted, "water_bottle", "", 3, lastJournal);
   CHECK(world->grasp_attempts == graspsAfterRun1);  // 抓取没有重复执行!
+
+  using namespace std::chrono_literals;
+  std::cout << "\n=== Scenario D: navigation timeout, then late response ===\n";
+  std::promise<Done> navigation;
+  auto navigationResult = navigation.get_future();
+  world->paused_navigation = &navigation;
+  Engine faults(std::make_shared<VirtualClock>());
+  configureEngine(faults, world, packDir);
+  auto timeout = deliverySpec("water_bottle", "shelf_b", 3);
+  timeout.timeout_ms = 1000;
+  auto navTask = faults.submitTask(timeout);
+  CHECK(bool(navTask));
+  CHECK(navigationResult.wait_for(2s) == std::future_status::ready);
+  faults.advanceTime(1000);
+  CHECK(navTask.state() == TaskState::Failed);
+  CHECK(navTask.failures().front().code == "TASK_TIMEOUT");
+  navigationResult.get()(BT::NodeStatus::SUCCESS, {});
+  world->paused_navigation = nullptr;
+
+  std::cout << "\n=== Scenario E: operator cancels, then grasp returns late ===\n";
+  std::promise<Done> grasp;
+  auto graspResult = grasp.get_future();
+  world->paused_grasp = &grasp;
+  auto canceled = faults.submitTask(deliverySpec("water_bottle", "shelf_b", 3));
+  CHECK(bool(canceled));
+  CHECK(graspResult.wait_for(2s) == std::future_status::ready);
+  CHECK(canceled.cancel());
+  CHECK(canceled.waitFor(2s) == TaskState::Canceled);
+  graspResult.get()(BT::NodeStatus::SUCCESS, {});
+  faults.advanceTime(0);
+  CHECK(canceled.state() == TaskState::Canceled);
+  world->paused_grasp = nullptr;
+
+  std::cout << "\n=== Scenario F: low battery triggers recharge and delivery resumes ===\n";
+  auto handoff = std::make_shared<HandoffDemo>();
+  auto deliveryWorld = std::make_shared<MockWorld>();
+  Engine fleet(std::make_shared<VirtualClock>());
+  configureEngine(fleet, deliveryWorld, packDir, handoff);
+  fleet.loadPack(handoffPackDir);
+  auto driving = handoff->driving.get_future();
+  auto stopRequest = handoff->stopRequest.get_future();
+  auto charging = handoff->charging.get_future();
+  TaskSpec delivery;
+  delivery.task_type = "DELIVERY_WITH_HANDOFF";
+  delivery.resources = {"drive_base"};
+  delivery.preemptible = true;
+  auto delivering = fleet.submitTask(delivery);
+  CHECK(bool(delivering));
+  CHECK(driving.wait_for(2s) == std::future_status::ready);
+
+  TaskSpec recharge;
+  recharge.task_type = "RECHARGE_BATTERY";
+  recharge.resources = {"drive_base"};
+  recharge.resource_policy = ResourcePolicy::Preempt;
+  recharge.priority = 100;
+  auto recharging = fleet.submitTask(recharge);
+  CHECK(bool(recharging));
+  CHECK(stopRequest.wait_for(2s) == std::future_status::ready);
+  CHECK(delivering.state() == TaskState::Pausing);
+  CHECK(recharging.state() == TaskState::Queued);
+  CHECK(charging.wait_for(0ms) == std::future_status::timeout);
+  std::cout << "  [drive_base] stop requested; recharge waits for acknowledgement\n";
+
+  stopRequest.get()(BT::NodeStatus::SUCCESS, {{"arrived", false}});
+  CHECK(charging.wait_for(2s) == std::future_status::ready);
+  CHECK(delivering.state() == TaskState::Paused);
+  CHECK(recharging.state() == TaskState::Running);
+  std::cout << "  [drive_base] stop acknowledged; recharge owns the base\n";
+
+  handoff->charged = true;
+  charging.get()(BT::NodeStatus::SUCCESS, {});
+  CHECK(recharging.waitFor(2s) == TaskState::Succeeded);
+  CHECK(delivering.waitFor(2s) == TaskState::Succeeded);
+  CHECK(handoff->navigation_starts == 2);
+  CHECK(deliveryWorld->grasp_attempts == 1);
+  std::cout << "  [drive_base] delivery resumed and picked up the item once\n";
 
   const bool ok = (stateA == TaskState::Succeeded) &&
                   (stateB == TaskState::Failed) &&

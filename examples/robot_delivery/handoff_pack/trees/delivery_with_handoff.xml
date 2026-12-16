@@ -1,0 +1,17 @@
+<root BTCPP_format="4" main_tree_to_execute="delivery_with_handoff">
+  <BehaviorTree ID="delivery_with_handoff">
+    <Sequence>
+      <CheckAdapters/>
+      <Script code="arrived := false"/>
+      <WhileLoop>
+        <ScriptCondition code="!arrived"/>
+        <Sequence>
+          <DriveToPickup arrived="{arrived}"/>
+          <YieldPoint name="drive_base_stopped"/>
+        </Sequence>
+      </WhileLoop>
+      <GraspItem object_id="water bottle#1"/>
+      <Speak text="Delivery task resumed and completed."/>
+    </Sequence>
+  </BehaviorTree>
+</root>

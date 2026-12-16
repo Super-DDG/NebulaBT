@@ -284,13 +284,12 @@ nebula doc      <tree.xml>                 # 树 -> mermaid 流程图(M3)
 - 未提供 schema 时,slots 注入规则:string / bool→真实 bool / 数组全字符串→vector<string> / 含对象数组→真实 json / 其它 dump;
   提供后标量类型按真实类型注入
 - L2 数据流检查不覆盖 Script/ScriptCondition 代码串中引用的键
-- Checkpoint 快照支持 string/int/int64/double/bool/vector<string>,其它类型跳过
+- Checkpoint 快照支持 string、int、int64、double、bool、vector<string> 和 JSON。自定义 C++ 类型会被跳过。
 - journal 落盘推荐走 `JournalFileWriter` 帧格式(长度前缀 + CRC32,
   见 `core/journal_file.hpp`):崩溃瞬间最多损坏最后一帧,读取侧容错
   截断到完好前缀并标记 `torn_tail`;裸 JSONL sink(逐行 `dump()`)仍可用,
   但掉电窗口内的半行只能靠解析容错
 - FailureRecord.attempt 暂未由 RetryWithDelay 自动填充(记录粒度到节点级)
-- `ForEachNode` 仅支持 string 集合;结构化元素待后续类型系统
 - **副作用节点勿置于 ReactiveSequence/ReactiveFallback 之下**:BT reactive
   语义会对 RUNNING 节点的已完成兄弟 halt 复位并重跑(条件节点正需要如此),
   Compensable/Checkpoint 及任何带副作用的动作随之重复执行。加载期

@@ -43,10 +43,9 @@ BT::NodeStatus ForEachNode::tick() {
     current_json_ = (!json_array_.is_null() &&
                      index_ < json_array_.size())
                         ? json_array_[index_] : nlohmann::json(nullptr);
-    if (!current_json_.is_null()) {
-      // 仅当 element_json 被绑定时写(未绑定的 Output 写入会报错)
-      if (config().output_ports.count("element_json")) {
-        setOutput("element_json", current_json_);
+    if (config().output_ports.count("element_json")) {
+      if (auto output = setOutput("element_json", current_json_); !output) {
+        throw BT::RuntimeError(output.error());
       }
     }
     const BT::NodeStatus childStatus = children()[0]->executeTick();
@@ -71,6 +70,7 @@ void ForEachNode::halt() {
 
 std::vector<std::string> ForEachNode::resolveArray() {
   std::vector<std::string> out;
+  json_array_ = nullptr;
   auto bb = config().blackboard;
   if (!bb) {
     throw BT::RuntimeError("ForEach: no blackboard");
@@ -118,7 +118,6 @@ std::vector<std::string> ForEachNode::resolveArray() {
     }
   }
   if (!cur.empty()) out.push_back(cur);
-  json_array_ = nullptr;
   return out;
 }
 

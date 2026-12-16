@@ -33,7 +33,7 @@ BT::NodeStatus CompensableNode::tick() {
     }
     task_id_ = "unknown";
     if (auto bb = config().blackboard) {
-      (void)bb->get("task_id", task_id_);
+      (void)bb->get("@task_id", task_id_);
     }
   }
 
@@ -49,6 +49,14 @@ BT::NodeStatus CompensableNode::tick() {
     resetChildren();  // 回到 IDLE:循环重入/重 tick 不缓存旧终态(WhileLoop 教训)
   }
   return st;
+}
+
+BT::NodeStatus CompensableNode::tickCompensation() {
+  return children()[1]->executeTick();
+}
+
+void CompensableNode::haltCompensation() {
+  haltChild(1);
 }
 
 BT::NodeStatus CompensableNode::executeCompensation() {

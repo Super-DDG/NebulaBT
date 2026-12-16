@@ -1,7 +1,6 @@
 #include "nebulabt/core/journal_file.hpp"
 
 #include <cstdint>
-#include <cstring>
 #include <array>
 #include <vector>
 
@@ -50,6 +49,75 @@ uint32_t getU32(const uint8_t* p) {
          (static_cast<uint32_t>(p[3]) << 24);
 }
 
+constexpr uint32_t kMaxFrameSize = 64u << 20;
+
+struct JournalScan {
+  int64_t validBytes = 0;
+  bool damaged = false;
+  bool repairable = false;
+};
+
+bool scanFrames(std::FILE* file, nlohmann::json* events, JournalScan& scan,
+                std::string* error) {
+#if defined(_WIN32)
+  const auto seek = _fseeki64;
+  const auto tell = _ftelli64;
+#else
+  const auto seek = ::fseeko;
+  const auto tell = ::ftello;
+#endif
+  const auto readError = [&] {
+    if (error) *error = "journal read failed";
+    return false;
+  };
+  if (seek(file, 0, SEEK_END) != 0) return readError();
+  const int64_t size = tell(file);
+  if (size < 0 || seek(file, 0, SEEK_SET) != 0) return readError();
+
+  while (scan.validBytes < size) {
+    const auto remaining = size - scan.validBytes;
+    std::array<uint8_t, 8> header{};
+    if (remaining < static_cast<int64_t>(header.size())) {
+      scan.damaged = scan.repairable = true;
+      break;
+    }
+    if (std::fread(header.data(), 1, header.size(), file) != header.size()) {
+      return readError();
+    }
+    const auto length = getU32(header.data());
+    const auto expectedCrc = getU32(header.data() + 4);
+    if (length == 0 || length > kMaxFrameSize) {
+      scan.damaged = true;
+      // An invalid length cannot delimit a corrupt frame from later valid data.
+      scan.repairable = remaining == static_cast<int64_t>(header.size());
+      break;
+    }
+    const int64_t frameSize = header.size() + length;
+    if (remaining < frameSize) {
+      scan.damaged = scan.repairable = true;
+      break;
+    }
+    std::vector<uint8_t> payload(length);
+    if (std::fread(payload.data(), 1, payload.size(), file) != payload.size()) {
+      return readError();
+    }
+    if (crc32(payload.data(), payload.size()) != expectedCrc) {
+      scan.damaged = true;
+      scan.repairable = remaining == frameSize;
+      break;
+    }
+    auto event = nlohmann::json::parse(payload.begin(), payload.end(), nullptr, false);
+    if (event.is_discarded()) {
+      scan.damaged = true;
+      scan.repairable = remaining == frameSize;
+      break;
+    }
+    if (events) events->push_back(std::move(event));
+    scan.validBytes += frameSize;
+  }
+  return true;
+}
+
 } // namespace
 
 // ============================================================================
@@ -63,26 +131,48 @@ JournalFileWriter::~JournalFileWriter() {
 bool JournalFileWriter::open(const std::string& path, bool append,
                              JournalFsync fsync, std::string* error) {
   close();
-  std::FILE* f = std::fopen(path.c_str(), append ? "ab" : "wb");
+  std::FILE* f = std::fopen(path.c_str(), append ? "a+b" : "wb");
   if (!f) {
-    if (error) {
-      *error = "cannot open " + path;
-    }
+    if (error) *error = "cannot open " + path;
     return false;
+  }
+  if (append) {
+    JournalScan scan;
+    if (!scanFrames(f, nullptr, scan, error)) {
+      std::fclose(f);
+      return false;
+    }
+    if (scan.damaged) {
+      bool repaired = false;
+#if !defined(_WIN32)
+      if (scan.repairable && ::ftruncate(::fileno(f), scan.validBytes) == 0) {
+        repaired = fsync != JournalFsync::PerEvent || ::fsync(::fileno(f)) == 0;
+      }
+#endif
+      if (!repaired) {
+        if (error) *error = "cannot repair damaged journal before append: " + path;
+        std::fclose(f);
+        return false;
+      }
+    }
   }
   f_ = f;
   fsync_ = fsync;
+  failed_ = false;
   return true;
 }
 
 bool JournalFileWriter::append(const JournalEvent& e, std::string* error) {
-  if (!f_) {
-    if (error) {
-      *error = "journal file not open";
-    }
+  if (!f_ || failed_) {
+    if (error) *error = failed_ ? "journal must be reopened after a write error"
+                               : "journal file not open";
     return false;
   }
   const std::string payload = nlohmann::json(e).dump();
+  if (payload.size() > kMaxFrameSize) {
+    if (error) *error = "journal event exceeds the frame limit";
+    return false;
+  }
   std::vector<uint8_t> frame;
   frame.reserve(8 + payload.size());
   putU32(frame, static_cast<uint32_t>(payload.size()));
@@ -91,12 +181,14 @@ bool JournalFileWriter::append(const JournalEvent& e, std::string* error) {
   frame.insert(frame.end(), payload.begin(), payload.end());
 
   if (std::fwrite(frame.data(), 1, frame.size(), f_) != frame.size()) {
+    failed_ = true;
     if (error) {
       *error = "journal write failed";
     }
     return false;
   }
   if (std::fflush(f_) != 0) {
+    failed_ = true;
     if (error) {
       *error = "journal flush failed";
     }
@@ -105,6 +197,7 @@ bool JournalFileWriter::append(const JournalEvent& e, std::string* error) {
 #if !defined(_WIN32)
   if (fsync_ == JournalFsync::PerEvent) {
     if (::fsync(::fileno(f_)) != 0) {
+      failed_ = true;
       if (error) {
         *error = "journal fsync failed";
       }
@@ -128,65 +221,20 @@ void JournalFileWriter::close() {
 
 bool readJournalFile(const std::string& path, nlohmann::json& out_events,
                      JournalFileReadStats* stats, std::string* error) {
-  JournalFileReadStats local;
   out_events = nlohmann::json::array();
-
   std::FILE* f = std::fopen(path.c_str(), "rb");
   if (!f) {
-    if (error) {
-      *error = "cannot open " + path;
-    }
+    if (error) *error = "cannot open " + path;
     return false;
   }
-  std::vector<uint8_t> data;
-  {
-    char buf[65536];
-    size_t n;
-    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) {
-      data.insert(data.end(), buf, buf + n);
-    }
-    std::fclose(f);
-  }
-
-  size_t off = 0;
-  while (true) {
-    const size_t remaining = data.size() - off;
-    if (remaining == 0) {
-      break;  // 完整读完
-    }
-    if (remaining < 8) {
-      local.torn_tail = true;  // 头都不完整:掉电窗口
-      break;
-    }
-    const uint32_t len = getU32(&data[off]);
-    const uint32_t crc = getU32(&data[off + 4]);
-    // len 上限保护:防止损坏头导致超大分配(> 64MB 视为损坏)
-    if (len == 0 || len > (64u << 20) ||
-        remaining - 8 < len) {
-      local.torn_tail = true;
-      break;
-    }
-    const uint8_t* payload = &data[off + 8];
-    if (crc32(payload, len) != crc) {
-      local.torn_tail = true;  // CRC 不符:帧被写坏
-      break;
-    }
-    try {
-      out_events.push_back(
-          nlohmann::json::parse(reinterpret_cast<const char*>(payload),
-                                reinterpret_cast<const char*>(payload) + len));
-    } catch (const std::exception&) {
-      local.torn_tail = true;
-      break;
-    }
-    local.good_records++;
-    off += 8 + len;
-  }
-
+  JournalScan scan;
+  const bool ok = scanFrames(f, &out_events, scan, error);
+  std::fclose(f);
   if (stats) {
-    *stats = local;
+    stats->good_records = out_events.size();
+    stats->torn_tail = scan.damaged;
   }
-  return true;
+  return ok;
 }
 
 } // namespace nebulabt
