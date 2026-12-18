@@ -276,22 +276,26 @@ void EngineCore::haltTaskTree(const std::shared_ptr<TaskContext>& ctx) {
 }
 
 void EngineCore::armFallbackTick(const std::shared_ptr<TaskContext>& ctx) {
-  if (fallback_tick_ms == 0) return;
+  const uint64_t period = fallback_tick_ms.load();
+  if (period == 0) return;
   if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
+  // 信号等待(WaitForSignal)是待决事件:publishSignal 唤醒,不需要兜底
+  if (!ctx->signal_waits.empty()) return;
   if (ctx->fallback_armed.exchange(true)) return;
   // native_polling 树含 BT.CPP 内置定时节点(Delay/Sleep/Timeout 等),
   // 其内部定时器对本引擎不可见——兜底 tick 仍然要排(循环重入需要它),
   // 但"无待决事件"的判断对这类树不成立,不告警(否则误报)
   const bool silent = ctx->native_polling;
-  if (!scheduler.callLater(std::chrono::milliseconds(fallback_tick_ms), [this, ctx, silent] {
+  if (!scheduler.callLater(std::chrono::milliseconds(period), [this, ctx, silent, period] {
         ctx->fallback_armed.store(false);
         if (shutting_down || ctx->finished.load() || !ctx->runnable.load()) return;
         if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
+        if (!ctx->signal_waits.empty()) return;
         if (ctx->state.load() != TaskState::Running) return;
         if (!silent && !ctx->fallback_warned.exchange(true)) {
           logf(LogLevel::Warn,
                "task " + ctx->task_id + ": tree RUNNING without pending events; "
-               "kept alive by the " + std::to_string(fallback_tick_ms) +
+               "kept alive by the " + std::to_string(period) +
                    "ms fallback tick (in-tree synchronous loop? prefer ending the "
                    "round with an async action, or submit one task per cycle)");
         }

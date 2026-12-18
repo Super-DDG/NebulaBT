@@ -2380,9 +2380,44 @@ static void test_fallback_tick_warning() {
   CHECK(task.wait() == TaskState::Canceled);
 }
 
+static void test_signal_wait_no_fallback_warning() {
+  // WaitForSignal 是待决事件:等待期不得误发"无待决事件"告警,
+  // 也不得被兜底 tick 轮询(只在 publish 时唤醒一次)
+  SyncTick::runs = 0;
+  Engine engine;
+  std::mutex log_mu;
+  std::vector<std::string> logs;
+  engine.setLogger([&](LogLevel, const std::string& msg) {
+    std::lock_guard<std::mutex> lk(log_mu);
+    logs.push_back(msg);
+  });
+  engine.registerAction("SyncTick", std::make_shared<SyncTick>());
+  static const char* kXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="t">
+  <BehaviorTree ID="t">
+    <Sequence><WaitForSignal key="gate"/><SyncTick/></Sequence>
+  </BehaviorTree>
+</root>)";
+  auto task = engine.submitFromText(kXml, {});
+  CHECK(static_cast<bool>(task));
+  task.waitFor(std::chrono::milliseconds(300));
+  CHECK(SyncTick::runs.load() == 0);
+  {
+    std::lock_guard<std::mutex> lk(log_mu);
+    CHECK(std::none_of(logs.begin(), logs.end(), [](const std::string& m) {
+      return m.find("fallback tick") != std::string::npos;
+    }));
+  }
+  CHECK(engine.publishSignal("gate", nlohmann::json(true)));
+  CHECK(task.wait() == TaskState::Succeeded);
+  CHECK(SyncTick::runs.load() == 1);
+}
+
 int main() {
   test_sync_loop_tree_progresses();
   std::cout << "ok  sync loop tree progresses (fallback tick)\n";
+  test_signal_wait_no_fallback_warning();
+  std::cout << "ok  signal wait is a pending event (no fallback warning/poll)\n";
   test_delay_loop_restarts();
   std::cout << "ok  delay loop restarts across rounds\n";
   test_fallback_tick_warning();

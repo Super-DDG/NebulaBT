@@ -140,6 +140,9 @@ BT::NodeStatus BridgeNode::startAction() {
 BT::NodeStatus BridgeNode::onStart() {
   initCtx();
   slot_ = std::make_shared<Slot>();
+  // 定时器契约:每次激活至多一个在途节点定时器(当前唯一用户 LlmDecision
+  // 的节点级超时)。重复调度会先取消前一个——若未来需要同时多个定时器
+  // (心跳+截止),应改为登记集合而不是沿用单 id 覆盖
   ctx_->scheduleTimer_ = [this](auto delay, auto job) {
     if (timer_) {
       if (auto task = task_.lock()) core_->cancelTaskTimer(task->task_id, timer_);

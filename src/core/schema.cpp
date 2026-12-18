@@ -65,16 +65,16 @@ std::vector<std::string> validateSlotsAgainstSchema(
   for (const auto& [key, def] : defs) {
     if (values.contains(key)) {
       if (!jsonMatchesType(values[key], def.type)) {
-        errors.push_back("slot '" + key + "': expected " + def.type);
+        errors.push_back("param '" + key + "': expected " + def.type);
       }
     } else if (def.required) {
-      errors.push_back("required slot '" + key + "' is missing");
+      errors.push_back("required param '" + key + "' is missing");
     }
   }
   // 未知字段一律拒绝:拼写错误在加载期暴露,而不是变成"注入了但没人读"
   for (auto it = values.begin(); it != values.end(); ++it) {
     if (!defs.count(it.key())) {
-      errors.push_back("unknown slot '" + it.key() +
+      errors.push_back("unknown param '" + it.key() +
                        "' (not declared in schema)");
     }
   }
