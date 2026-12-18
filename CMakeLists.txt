@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.4.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.5.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -105,7 +105,8 @@ add_library(nebulabt::nebulabt ALIAS nebulabt)
 
 target_include_directories(nebulabt PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>)
+  $<INSTALL_INTERFACE:include>
+  PRIVATE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 
 target_compile_features(nebulabt PUBLIC cxx_std_17)
 target_link_libraries(nebulabt PUBLIC ${NEBULABT_BT_CPP_TARGET})

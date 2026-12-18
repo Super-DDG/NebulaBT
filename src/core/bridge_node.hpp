@@ -50,6 +50,7 @@ private:
   std::weak_ptr<TaskContext> task_;
   std::string operation_id_;
   Scheduler::TimerId timer_ = 0;
+  bool async_active_ = false;  // 本次激活以 RUNNING 返回,等待 done(pending_async 计数内)
   size_t failCountAtStart_ = 0;
 };
 

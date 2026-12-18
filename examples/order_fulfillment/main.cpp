@@ -209,8 +209,8 @@ static const char* kXml = R"(
 static TaskState runOrder(Engine& engine, const std::string& tier) {
   TaskSpec spec;
   spec.task_type = "FULFILL_ORDER";
-  spec.slots["tier"] = tier;
-  spec.slots["items"] = {"sku-1", "sku-2"};
+  spec.params["tier"] = tier;
+  spec.params["items"] = {"sku-1", "sku-2"};
   // schema:订单参数加载期校验(生产中由 pack 声明,此处内联演示)
   spec.schema = {
     { "slots", {

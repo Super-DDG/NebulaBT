@@ -81,6 +81,23 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   std::shared_ptr<FailureCodeTable> failure_codes =
       std::make_shared<FailureCodeTable>();
 
+  // ---- 兜底 tick(P0)----
+  /// 树 RUNNING 且无待决事件时的兜底 tick 周期(0 = 关闭);
+  /// 由 EngineLimits::fallback_tick_ms 设置,mu 保护
+  uint64_t fallback_tick_ms = 50;
+  /// 节点级任务定时器登记:timer_id -> task_id(登记期间 ctx->pending_wakes
+  /// 保持 +1;one-shot 触发即释放,repeat 仅在显式取消时释放)。mu 保护
+  std::map<Scheduler::TimerId, std::string> task_timers;
+
+  /// 树 RUNNING 且无在途异步/节点定时器时,排定一次兜底 tick 并(只发一次)
+  /// 结构性告警。调度线程调用
+  void armFallbackTick(const std::shared_ptr<TaskContext>& ctx);
+  /// 登记任务级定时器:包装 job 使 one-shot 触发自动释放计数与登记
+  Scheduler::TimerId scheduleTaskTimer(const std::string& task_id,
+                                       Scheduler::TimerSpec spec);
+  /// 取消任务级定时器并释放计数;未登记的 id(已触发的 one-shot)是 no-op
+  void cancelTaskTimer(const std::string& task_id, Scheduler::TimerId id);
+
   /// 启动任务的 watchdog 巡检定时器(interval>0 时)
   void checkWatchdog(const std::shared_ptr<TaskContext>& ctx, uint64_t interval);
   void timeoutTask(const std::shared_ptr<TaskContext>& ctx, uint64_t timeoutMs);

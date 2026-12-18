@@ -1,6 +1,7 @@
 #include "nebulabt/nodes/retry_with_delay.hpp"
 
 #include "nebulabt/core/scheduler.hpp"
+#include "core/engine_core.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -9,9 +10,19 @@ namespace nebulabt {
 
 RetryWithDelayNode::RetryWithDelayNode(const std::string& name,
                                        const BT::NodeConfig& config,
-                                       Scheduler* scheduler, WakeFn wake)
+                                       Scheduler* scheduler, WakeFn wake,
+                                       detail::EngineCore* core)
   : BT::DecoratorNode(name, config), scheduler_(scheduler),
-    wake_(std::move(wake)) {}
+    wake_(std::move(wake)), core_(core) {}
+
+Scheduler::TimerId RetryWithDelayNode::scheduleDelay(const std::string& task_id,
+                                                     std::chrono::milliseconds delay,
+                                                     Scheduler::Job job) {
+  if (core_) {
+    return core_->scheduleTaskTimer(task_id, {delay, std::move(job)});
+  }
+  return scheduler_->schedule({delay, std::move(job)});
+}
 
 BT::PortsList RetryWithDelayNode::providedPorts() {
   return {
@@ -63,11 +74,11 @@ BT::NodeStatus RetryWithDelayNode::tick() {
   if (budgetMs > 0) delay = std::min(delay, budgetMs - static_cast<int>(used));
   waiting_ = std::make_shared<bool>(true);
   const auto taskId = taskIdFromBlackboard();
-  timer_ = scheduler_->schedule({std::chrono::milliseconds(delay),
+  timer_ = scheduleDelay(taskId, std::chrono::milliseconds(delay),
       [waiting = waiting_, wake = wake_, taskId] {
         *waiting = false;
         wake(taskId);
-      }});
+      });
   if (!timer_) {
     waiting_.reset();
     throw BT::RuntimeError("RetryWithDelay: scheduler timer capacity exhausted");
@@ -76,7 +87,10 @@ BT::NodeStatus RetryWithDelayNode::tick() {
 }
 
 void RetryWithDelayNode::halt() {
-  if (timer_) scheduler_->cancelTimer(timer_);
+  if (timer_) {
+    if (core_) core_->cancelTaskTimer(taskIdFromBlackboard(), timer_);
+    else scheduler_->cancelTimer(timer_);
+  }
   timer_ = 0;
   waiting_.reset();
   attempts_left_ = 0;

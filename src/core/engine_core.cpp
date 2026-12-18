@@ -251,6 +251,7 @@ void EngineCore::tickTask(const std::shared_ptr<TaskContext>& ctx) {
     const auto state = ctx->state.load();
     if (state == TaskState::Pausing || state == TaskState::Stopping) notifyHandoff(ctx);
     if (starting) dispatchResourceQueue();
+    armFallbackTick(ctx);
     return;
   }
   if (ctx->state.load() == TaskState::Stopping) {
@@ -272,6 +273,70 @@ void EngineCore::haltTaskTree(const std::shared_ptr<TaskContext>& ctx) {
     logf(LogLevel::Error, "task " + ctx->task_id + " halt failed");
   }
   flushNodeTrace(ctx);
+}
+
+void EngineCore::armFallbackTick(const std::shared_ptr<TaskContext>& ctx) {
+  if (fallback_tick_ms == 0) return;
+  if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
+  if (ctx->fallback_armed.exchange(true)) return;
+  // native_polling 树含 BT.CPP 内置定时节点(Delay/Sleep/Timeout 等),
+  // 其内部定时器对本引擎不可见——兜底 tick 仍然要排(循环重入需要它),
+  // 但"无待决事件"的判断对这类树不成立,不告警(否则误报)
+  const bool silent = ctx->native_polling;
+  if (!scheduler.callLater(std::chrono::milliseconds(fallback_tick_ms), [this, ctx, silent] {
+        ctx->fallback_armed.store(false);
+        if (shutting_down || ctx->finished.load() || !ctx->runnable.load()) return;
+        if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
+        if (ctx->state.load() != TaskState::Running) return;
+        if (!silent && !ctx->fallback_warned.exchange(true)) {
+          logf(LogLevel::Warn,
+               "task " + ctx->task_id + ": tree RUNNING without pending events; "
+               "kept alive by the " + std::to_string(fallback_tick_ms) +
+                   "ms fallback tick (in-tree synchronous loop? prefer ending the "
+                   "round with an async action, or submit one task per cycle)");
+        }
+        tickTask(ctx);
+      })) {
+    ctx->fallback_armed.store(false);
+  }
+}
+
+Scheduler::TimerId EngineCore::scheduleTaskTimer(const std::string& task_id,
+                                                 Scheduler::TimerSpec spec) {
+  const bool repeat = spec.repeat;
+  auto job = std::move(spec.job);
+  const auto id_holder = std::make_shared<Scheduler::TimerId>(0);
+  spec.job = [this, task_id, repeat, job = std::move(job), id_holder] {
+    // one-shot:触发即释放登记与计数(repeat 由 cancelTaskTimer 释放)
+    if (!repeat) {
+      std::lock_guard<std::mutex> lock(mu);
+      if (task_timers.erase(*id_holder) != 0) {
+        if (const auto it = active.find(task_id); it != active.end()) {
+          it->second->pending_wakes.fetch_sub(1);
+        }
+      }
+    }
+    job();
+  };
+  const auto id = scheduler.schedule(std::move(spec));
+  if (!id) return 0;
+  *id_holder = id;
+  std::lock_guard<std::mutex> lock(mu);
+  task_timers.emplace(id, task_id);
+  if (const auto it = active.find(task_id); it != active.end()) {
+    it->second->pending_wakes.fetch_add(1);
+  }
+  return id;
+}
+
+void EngineCore::cancelTaskTimer(const std::string& task_id, Scheduler::TimerId id) {
+  if (!id) return;
+  std::lock_guard<std::mutex> lock(mu);
+  if (task_timers.erase(id) == 0) return;  // 未登记(已触发的 one-shot)
+  scheduler.cancelTimer(id);
+  if (const auto it = active.find(task_id); it != active.end()) {
+    it->second->pending_wakes.fetch_sub(1);
+  }
 }
 
 void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
@@ -300,6 +365,18 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
   }
   if (ctx->finished.exchange(true)) return;
   for (const auto id : ctx->timers) scheduler.cancelTimer(id);
+  // 清理任务级定时器登记(节点 halt 通常已注销;此处兜底防泄漏)
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    for (auto it = task_timers.begin(); it != task_timers.end();) {
+      if (it->second == ctx->task_id) {
+        scheduler.cancelTimer(it->first);
+        it = task_timers.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
   scheduler.cancelTimer(ctx->compensation_timer);
   scheduler.cancelTimer(ctx->compensation_poll_timer);
   recordSubmitted(ctx);

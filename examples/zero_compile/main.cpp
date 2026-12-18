@@ -172,7 +172,7 @@ static void submitAndReport(Engine& engine, const nlohmann::json& req) {
   TaskSpec spec;
   spec.task_type = req.value("task_type", "");
   if (auto it = req.find("slots"); it != req.end() && it->is_object()) {
-    spec.slots = *it;
+    spec.params = *it;
   }
   auto task = engine.submitTask(spec);
   if (!task) {

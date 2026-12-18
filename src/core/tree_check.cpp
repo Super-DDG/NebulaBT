@@ -89,7 +89,7 @@ void injectSlots(BT::Tree& tree, const TaskSpec& spec,
   auto bb = tree.rootBlackboard();
   bb->set("task_id", spec.task_id);
   bb->set("task_type", spec.task_type);
-  for (auto it = spec.slots.begin(); it != spec.slots.end(); ++it) {
+  for (auto it = spec.params.begin(); it != spec.params.end(); ++it) {
     const auto& v = it.value();
     // schema 声明的标量类型按真实类型注入(类型已在 L1 校验通过)
     auto defIt = defs.find(it.key());

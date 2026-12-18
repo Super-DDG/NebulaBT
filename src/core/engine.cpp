@@ -213,7 +213,8 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
         if (auto core = weak.lock()) {
           core->tickTaskIfActive(taskId);
         }
-      });
+      },
+      core_.get());
 
   // Checkpoint 需要读写任务的检查点历史与 journal:注入宿主(EngineCore)
   core_->factory.registerNodeType<CheckpointNode>("Checkpoint",
@@ -232,7 +233,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
           core->tickTaskIfActive(taskId);
         }
       },
-      core_.get());
+      core_.get(), core_.get());
 
   core_->scheduler.start();
 }
@@ -431,7 +432,7 @@ TaskHandle Engine::submitTask(TaskSpec spec) {
     return TaskHandle(reason);
   }
   const auto& task = entry->manifest.tasks.at(spec.task_type);
-  if (!spec.slots.is_object()) return TaskHandle("slots must be a JSON object");
+  if (!spec.params.is_object()) return TaskHandle("params must be a JSON object");
   if (spec.schema.empty()) spec.schema = task.schema;
   if (spec.timeout_ms == 0) {
     spec.timeout_ms = task.timeout_ms;
@@ -439,8 +440,8 @@ TaskHandle Engine::submitTask(TaskSpec spec) {
   // slot_defaults:提交未给的键用 pack 声明的默认值(变体不 fork 的机制)
   for (auto it = task.slot_defaults.begin(); it != task.slot_defaults.end();
        ++it) {
-    if (!spec.slots.contains(it.key())) {
-      spec.slots[it.key()] = it.value();
+    if (!spec.params.contains(it.key())) {
+      spec.params[it.key()] = it.value();
     }
   }
   const std::string path = entry->dir + "/" + entry->manifest.trees_dir +
@@ -498,13 +499,13 @@ std::vector<std::string> Engine::validateTask(BT::Tree& tree,
                                               const TaskSpec& spec) const {
   std::vector<std::string> errors;
   const auto defs = parseSlotSchema(spec.schema, errors);
-  if (!spec.slots.is_object()) {
-    errors.push_back("slots must be a JSON object");
-  } else if (spec.slots.contains("task_id") || spec.slots.contains("@task_id") ||
-             spec.slots.contains("task_type") || spec.slots.contains("@task_type")) {
+  if (!spec.params.is_object()) {
+    errors.push_back("params must be a JSON object");
+  } else if (spec.params.contains("task_id") || spec.params.contains("@task_id") ||
+             spec.params.contains("task_type") || spec.params.contains("@task_type")) {
     errors.push_back("task_id and task_type are reserved blackboard keys");
   }
-  auto slotErrors = validateSlotsAgainstSchema(defs, spec.slots);
+  auto slotErrors = validateSlotsAgainstSchema(defs, spec.params);
   errors.insert(errors.end(), slotErrors.begin(), slotErrors.end());
   if (!defs.empty()) {
     // schema 未启用时跳过 L2 数据流检查(向后兼容既有任务)
@@ -546,6 +547,7 @@ void Engine::setLimits(const EngineLimits& limits) {
   {
     std::lock_guard<std::mutex> lk(core_->mu);
     core_->limits = limits;
+    core_->fallback_tick_ms = limits.fallback_tick_ms;
   }
   core_->scheduler.setLimits(limits.max_pending_jobs,
                              limits.max_pending_timers);

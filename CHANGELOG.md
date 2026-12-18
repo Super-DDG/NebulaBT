@@ -3,6 +3,43 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.5.0] - 2026-12-19
+
+### 修复
+
+- **树内同步循环不再停摆(P0)**。事件驱动引擎原本在树返回 RUNNING 且无任何
+  待决事件时不再调度 tick——`KeepRunningUntilFailure`/`Repeat` 包裹会在单 tick
+  内完成的同步子树("resetChild + return RUNNING"式循环)静默卡死;循环内
+  `Delay` 第二轮起同样不再唤醒(其定时器要等下一次 tick 才启动)。现在
+  `tickTask` 发现树 RUNNING 且无在途异步完成、无节点定时器时,按
+  `EngineLimits::fallback_tick_ms`(默认 50ms,0 = 关闭)排定兜底 tick,并发出
+  一次结构性告警提示"树内同步循环";含 BT.CPP 内置定时节点(Delay/Sleep/
+  Timeout)的树同样获得兜底以重启循环,但因内部定时器对引擎不可见而不告警。
+- 兜底判据精确化:节点级定时器(RetryWithDelay 延时、ReactiveGuard 巡检、
+  LLM 超时)现经引擎登记(`pending_wakes`),等待此类延时的树不会误触发
+  兜底与告警。
+
+### 变更(破坏性)
+
+- **`TaskSpec::slots` 改名 `TaskSpec::params`**。Qt 在 qobjectdefs.h 中
+  `#define slots`,任何 Qt 工程包含 `nebulabt/core/task.hpp` 即编译失败
+  (字段声明被宏吞掉)。C++ 字段全部改名;**JSON 键名保持 "slots" 不变**
+  (pack 清单 schema、zero_compile 宿主协议向后兼容)。kitto-cat 等集成方
+  需把 `spec.slots` 写入点改为 `spec.params`。
+
+### 新增
+
+- `EngineLimits::fallback_tick_ms`:兜底 tick 周期(默认 50,0 = 关闭)。
+- `tests/test_qt_macro`:在 `slots`/`signals` 宏激活状态下包含全部公共头
+  并提交任务,防止未来再次引入宏冲突标识符。
+
+### 文档
+
+- task.hpp:TaskState(Succeeded/Failed/Canceled)与
+  BT::NodeStatus(SUCCESS/FAILURE)拼写差异显式提醒。
+- USAGE.md/DESIGN.md:树内循环的最佳实践(异步动作结尾或 task-per-cycle)
+  与兜底 tick 语义;端口类型锁"同键类型必须完全一致(含符号性)"说明。
+
 ## [1.4.0] - 2026-12-07
 
 ### 新增

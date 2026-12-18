@@ -1,5 +1,5 @@
 #pragma once
-/// 任务 slots schema(M1):加载期校验,让错误在加载期爆,不在深夜爆。
+/// 任务 params schema(JSON 键名 "slots")(M1):加载期校验,让错误在加载期爆,不在深夜爆。
 ///
 /// schema JSON 格式:
 /// {
@@ -36,8 +36,8 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
 
 bool jsonMatchesType(const nlohmann::json& v, const std::string& type);
 
-/// L1:提交 slots ↔ schema;defs 为空时直接通过(未启用校验)
+/// L1:提交 params ↔ schema;defs 为空时直接通过(未启用校验)
 std::vector<std::string> validateSlotsAgainstSchema(
-    const std::map<std::string, SlotDef>& defs, const nlohmann::json& slots);
+    const std::map<std::string, SlotDef>& defs, const nlohmann::json& values);
 
 } // namespace nebulabt

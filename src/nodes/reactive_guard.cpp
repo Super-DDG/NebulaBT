@@ -1,6 +1,7 @@
 #include "nebulabt/nodes/reactive_guard.hpp"
 
 #include "nebulabt/core/any_json.hpp"
+#include "core/engine_core.hpp"
 #include <behaviortree_cpp/blackboard.h>
 
 namespace nebulabt {
@@ -9,9 +10,10 @@ ReactiveGuardNode::ReactiveGuardNode(const std::string& name,
                                      const BT::NodeConfig& config,
                                      Scheduler* scheduler,
                                      std::function<void(const std::string&)> wake,
-                                     IGuardHost* host)
+                                     IGuardHost* host,
+                                     detail::EngineCore* core)
   : BT::DecoratorNode(name, config), scheduler_(scheduler),
-    wake_(std::move(wake)), host_(host) {}
+    wake_(std::move(wake)), host_(host), core_(core) {}
 
 BT::PortsList ReactiveGuardNode::providedPorts() {
   return {
@@ -50,7 +52,7 @@ bool ReactiveGuardNode::guardHolds() const {
     return v.get<bool>();
   }
   if (v.is_string()) {
-    // 无 schema 提交时 bool slots 会被 dump 成字符串:兼容该形态
+    // 无 schema 提交时 bool params 会被 dump 成字符串:兼容该形态
     return v.get<std::string>() == "true";
   }
   return false;  // 其它类型:fail-closed
@@ -59,15 +61,25 @@ bool ReactiveGuardNode::guardHolds() const {
 void ReactiveGuardNode::armInspection() {
   if (timer_) return;
   const auto taskId = taskIdFromBlackboard();
-  timer_ = scheduler_->schedule({std::chrono::milliseconds(period_ms_),
-                               [wake = wake_, taskId] { wake(taskId); }, true});
+  if (core_) {
+    // 重复巡检定时器:登记期间 pending_wakes 保持 1(兜底 tick 依据)
+    timer_ = core_->scheduleTaskTimer(taskId,
+        {std::chrono::milliseconds(period_ms_),
+         [wake = wake_, taskId] { wake(taskId); }, true});
+  } else {
+    timer_ = scheduler_->schedule({std::chrono::milliseconds(period_ms_),
+                                   [wake = wake_, taskId] { wake(taskId); }, true});
+  }
   if (!timer_) {
     throw BT::RuntimeError("ReactiveGuard: scheduler timer capacity exhausted");
   }
 }
 
 void ReactiveGuardNode::cancelInspection() {
-  if (timer_) scheduler_->cancelTimer(timer_);
+  if (timer_) {
+    if (core_) core_->cancelTaskTimer(taskIdFromBlackboard(), timer_);
+    else scheduler_->cancelTimer(timer_);
+  }
   timer_ = 0;
 }
 

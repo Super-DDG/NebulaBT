@@ -97,6 +97,11 @@ struct TaskContext {
   std::vector<Scheduler::TimerId> timers;
   std::atomic<bool> watchdog_fired{false};  // 本轮静默期已触发过(M4)
   std::atomic<bool> journal_capped{false};  // journal 触顶已告警(只报一次)
+  // 兜底 tick(P0):事件驱动引擎的"无事件 RUNNING"检测
+  std::atomic<int> pending_async{0};   // 在途异步激活(Bridge start 返回 RUNNING 后未落地)
+  std::atomic<int> pending_wakes{0};   // 节点级定时器(重试延时/守护巡检/LLM 超时)
+  std::atomic<bool> fallback_armed{false};   // 已排定兜底 tick(防叠加)
+  std::atomic<bool> fallback_warned{false};  // 结构性告警只发一次
   std::mutex wait_mu;
   std::condition_variable wait_cv;
 

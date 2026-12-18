@@ -131,7 +131,7 @@ int main() {
   </root>)";
 
   TaskSpec spec;
-  spec.slots["user"] = "nebula";                        // ⑤ slots 注入黑板
+  spec.params["user"] = "nebula";                        // ⑤ params 注入黑板
   auto task = engine.submitFromText(xml, spec);         // ⑥ 提交
   task.wait();                                          // ⑦ 等终态
 }
@@ -318,7 +318,7 @@ void halt(NebulaCtx& ctx) override {
 TaskSpec spec;
 spec.task_id   = "order-20261105-001";  // 可选;缺省自动生成
 spec.task_type = "DELIVER_ORDER";       // 注入黑板 task_type;pack 路由键
-spec.slots     = json::object();        // 业务参数(见注入规则)
+spec.params     = json::object();        // 业务参数(见注入规则)
 spec.schema    = json::object();        // 加载期校验(见 §7);空 = 不校验
 spec.timeout_ms = 60000;                // 任务级超时;超时 halt + TASK_TIMEOUT
 spec.resume_journal = json::array();    // 断点恢复(见 §9)
@@ -330,9 +330,9 @@ spec.priority = 10;
 spec.groot2_port = 1667;                // Groot2 实时可视化(0 = 关,默认)
 ```
 
-### 6.2 slots 注入规则
+### 6.2 params 注入规则(JSON 键名 "slots")
 
-| slots 中的 JSON 类型 | 黑板中的类型 |
+| params 中的 JSON 类型 | 黑板中的类型 |
 |---|---|
 | string | string |
 | array(全字符串) | `vector<string>`(ForEach 直接可用) |
@@ -814,6 +814,23 @@ engine.advanceTime(1000);              // 重试即刻到期,测试不真睡
 5. **不让非幂等节点裸露在 Checkpoint 之外**再谈恢复
 6. **不手写补偿分支**——用 `Compensable` 声明,让引擎逆序执行
 7. **不在回调线程里触碰 ctx**——跨线程失败走 `__fail_code` 保留键
+8. **不用 `KeepRunningUntilFailure`/`Repeat` 包裹纯同步子树做无限循环**——
+   "子树同步完成 + resetChild + return RUNNING"的循环需要"下一次 tick"推进,
+   事件驱动模型里那次 tick 原本只能由异步事件触发。引擎现在有兜底:树 RUNNING
+   而无任何待决事件(无在途异步完成、无节点定时器)时按
+   `EngineLimits::fallback_tick_ms`(默认 50ms)兜底 tick 并告警一次,树不会
+   停摆——但循环节奏被兜底周期粗化、且每次推进都是全树重 tick。正解仍是以
+   **异步动作结尾**(事件驱动)或 **task-per-cycle**(`onFinished` 里提交下一轮,
+   `spec.params` 手动携带跨轮数据)
+
+### 15.1 同键黑板端口类型必须完全一致(含符号性)
+
+黑板键被首次写入时锁定类型(BT.CPP 行为):同键先被 `OutputPort<int>` 写入、
+再被 `OutputPort<unsigned>` 读取会报
+`port was initially created with type [int] and later [unsigned int]`。
+叠加 params 注入规则(schema 声明 int 注入真实 int)后更容易意外触发。
+同键的所有读写端口声明**完全一致的类型**;将被内置节点以 `unsigned`
+读取(如某些 BT.CPP 节点的计数端口)的键,注入与写出端同样用 `unsigned`。
 
 ---
 
@@ -902,7 +919,7 @@ Compensable/ReactiveGuard/RetryWithDelay/ForEach/WhileLoop/SwitchN)。
 确认该段是否在 Checkpoint 之内、检查点 id 是否与上轮一致、resume 时 pack_version 是否被钉住(框架自动,但显式覆盖会失效)。
 
 **Q: 端口值是空的?**
-开 L2 校验:键名拼写、是否被某个 Output 写出、slots 是否真的传了——加载期全都会告诉你。
+开 L2 校验:键名拼写、是否被某个 Output 写出、params 是否真的传了——加载期全都会告诉你。
 
 ---
 

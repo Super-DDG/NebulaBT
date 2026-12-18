@@ -55,3 +55,8 @@ target_link_libraries(nebulabt_device_recovery PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_device_recovery
          COMMAND nebulabt_device_recovery "${CMAKE_CURRENT_BINARY_DIR}/device-recovery-fixtures")
 set_tests_properties(nebulabt_device_recovery PROPERTIES TIMEOUT 30)
+
+# Qt 宏兼容(1.5.0):`#define slots` 激活下包含公共头并提交任务
+add_executable(nebulabt_qt_macro test_qt_macro.cpp)
+target_link_libraries(nebulabt_qt_macro PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_qt_macro COMMAND nebulabt_qt_macro)

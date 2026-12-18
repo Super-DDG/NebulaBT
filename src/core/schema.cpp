@@ -26,11 +26,11 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
   if (!schema.is_object()) {
     return defs;
   }
-  const auto slots = schema.find("slots");
-  if (slots == schema.end() || !slots->is_object()) {
+  const auto values = schema.find("slots");
+  if (values == schema.end() || !values->is_object()) {
     return defs;
   }
-  for (auto it = slots->begin(); it != slots->end(); ++it) {
+  for (auto it = values->begin(); it != values->end(); ++it) {
     const std::string& key = it.key();
     const auto& def = it.value();
     if (!def.is_object() || !def.contains("type") || !def["type"].is_string()) {
@@ -53,18 +53,18 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
 }
 
 std::vector<std::string> validateSlotsAgainstSchema(
-    const std::map<std::string, SlotDef>& defs, const nlohmann::json& slots) {
+    const std::map<std::string, SlotDef>& defs, const nlohmann::json& values) {
   std::vector<std::string> errors;
   if (defs.empty()) {
     return errors;  // 未启用 schema 校验
   }
-  if (!slots.is_object()) {
-    errors.push_back("slots must be a JSON object");
+  if (!values.is_object()) {
+    errors.push_back("params must be a JSON object");
     return errors;
   }
   for (const auto& [key, def] : defs) {
-    if (slots.contains(key)) {
-      if (!jsonMatchesType(slots[key], def.type)) {
+    if (values.contains(key)) {
+      if (!jsonMatchesType(values[key], def.type)) {
         errors.push_back("slot '" + key + "': expected " + def.type);
       }
     } else if (def.required) {
@@ -72,7 +72,7 @@ std::vector<std::string> validateSlotsAgainstSchema(
     }
   }
   // 未知字段一律拒绝:拼写错误在加载期暴露,而不是变成"注入了但没人读"
-  for (auto it = slots.begin(); it != slots.end(); ++it) {
+  for (auto it = values.begin(); it != values.end(); ++it) {
     if (!defs.count(it.key())) {
       errors.push_back("unknown slot '" + it.key() +
                        "' (not declared in schema)");

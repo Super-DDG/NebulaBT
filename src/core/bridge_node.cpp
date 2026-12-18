@@ -141,7 +141,17 @@ BT::NodeStatus BridgeNode::onStart() {
   initCtx();
   slot_ = std::make_shared<Slot>();
   ctx_->scheduleTimer_ = [this](auto delay, auto job) {
-    timer_ = core_->scheduler.schedule({delay, std::move(job)});
+    if (timer_) {
+      if (auto task = task_.lock()) core_->cancelTaskTimer(task->task_id, timer_);
+      else core_->scheduler.cancelTimer(timer_);
+      timer_ = 0;
+    }
+    // 任务级登记:触发/取消自动维护 ctx->pending_wakes(兜底 tick 依据)
+    if (auto task = task_.lock()) {
+      timer_ = core_->scheduleTaskTimer(task->task_id, {delay, std::move(job)});
+    } else {
+      timer_ = core_->scheduler.schedule({delay, std::move(job)});
+    }
     return timer_ != 0;
   };
   failCountAtStart_ =
@@ -160,6 +170,11 @@ BT::NodeStatus BridgeNode::onStart() {
     if (status == BT::NodeStatus::FAILURE) {
       maybeAutoRecordFailure();
     }
+  }
+  if (status == BT::NodeStatus::RUNNING) {
+    // 在途异步激活计数:done 落地或 halt 时在 clearPending 释放
+    async_active_ = true;
+    if (auto task = task_.lock()) task->pending_async.fetch_add(1);
   }
   if (status == BT::NodeStatus::RUNNING && ctx_->handoff_handler_) {
     if (auto task = task_.lock(); task && task->preemptible) {
@@ -242,6 +257,10 @@ std::unique_ptr<BridgeNode::PendingResult> BridgeNode::takePending() {
 }
 
 void BridgeNode::clearPending() {
+  if (async_active_) {
+    async_active_ = false;
+    if (auto task = task_.lock()) task->pending_async.fetch_sub(1);
+  }
   if (auto task = task_.lock(); task && task->preemptible) {
     task->handoff_handlers.erase(this);
   }
@@ -254,7 +273,8 @@ void BridgeNode::clearPending() {
     slot_.reset();
   }
   if (timer_) {
-    core_->scheduler.cancelTimer(timer_);
+    if (auto task = task_.lock()) core_->cancelTaskTimer(task->task_id, timer_);
+    else core_->scheduler.cancelTimer(timer_);
     timer_ = 0;
   }
 }

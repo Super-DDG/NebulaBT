@@ -53,14 +53,18 @@ NebulaBT 是一个面向业务开发的行为树编排框架,目标行业:机器
 
 ### 4.1 执行模型:事件驱动调度器(已实现)
 
-框架中**唯一的 tick 驱动源**。无事件时线程休眠,不做任何轮询。唤醒源四类:
+框架中**唯一的 tick 驱动源**。无事件时线程休眠,不做任何轮询。唤醒源五类:
 
 - adapter 完成回调(`Done`)
 - 定时器(`Scheduler::callLater`)
 - 外部命令(submit / cancel)
 - 黑板键变更(M1)
-
-业务节点的异步由回调续传表达(见 ADR-002):`start()` 发起调用返回 RUNNING,完成时在**任意线程**调用 `done(status, result)`,调度器被唤醒、树继续推进。
+- **兜底 tick(1.5.0)**:树 RUNNING 而无待决事件(在途异步完成、节点级
+  定时器均为零)时,按 `EngineLimits::fallback_tick_ms`(默认 50ms)兜底
+  tick 一次并告警一次——"resetChild + return RUNNING"式树内同步循环
+  (KeepRunningUntilFailure/Repeat 包纯同步子树)由此不再停摆;含 BT.CPP
+  内置定时节点(Delay/Sleep/Timeout)的树同样靠它重启循环(内部定时器
+  对引擎不可见,故不告警)。周期可配,0 = 关闭
 
 ### 4.2 结构化失败(已实现)
 
@@ -97,7 +101,7 @@ NebulaBT 是一个面向业务开发的行为树编排框架,目标行业:机器
 QUEUED → RUNNING → SUCCEEDED / FAILED / CANCELED
 ```
 
-- 提交:slots 注入黑板(string 直存、array→vector<string>、其余 dump)
+- 提交:params(即 TaskSpec::params,JSON 键名 "slots")注入黑板(string 直存、array→vector<string>、其余 dump)
 - 取消:`cancel()` → halt 整棵树 → 各动作 `halt()` 回调 → CANCELED
 - 终态回调:`Engine::onFinished`(调度线程执行)
 
@@ -188,7 +192,7 @@ resume 时的树版本一致性校验。
   子树 RUNNING 期间每 period_ms 毫秒检查一次(调度器定时驱动 reactive
   重 tick,RUNNING 中的动作返回缓存状态不会重跑)。违反 → halt 子树 +
   GUARD_VIOLATED + 守护节点 FAILURE。键缺失/类型不符 fail-closed;
-  无 schema 提交时 bool slots 以字符串落黑板,兼容 "true"/"false" 形态。
+  无 schema 提交时 bool params 以字符串落黑板,兼容 "true"/"false" 形态。
   while_true 必须声明为**无类型端口**:若声明为 InputPort<std::string>,
   BT.CPP 会把绑定的黑板键钉成 string,与 bool 写入冲突。
 - **资源仲裁**:`TaskSpec.resources` 声明互斥资源;与活动任务声明集
@@ -281,7 +285,7 @@ nebula doc      <tree.xml>                 # 树 -> mermaid 流程图(M3)
 - explain(M7 后)在任务 RUNNING 时安全可用:树遍历经调度线程快照 job。
   唯一限制:不要**从调度线程自身**(如 onFinished 之外的调度上下文)调用
   ——会等到 2s 超时并返回无树快照;终态后调用走直接遍历,无此限制
-- 未提供 schema 时,slots 注入规则:string / bool→真实 bool / 数组全字符串→vector<string> / 含对象数组→真实 json / 其它 dump;
+- 未提供 schema 时,params 注入规则:string / bool→真实 bool / 数组全字符串→vector<string> / 含对象数组→真实 json / 其它 dump;
   提供后标量类型按真实类型注入
 - L2 数据流检查不覆盖 Script/ScriptCondition 代码串中引用的键
 - Checkpoint 快照支持 string、int、int64、double、bool、vector<string> 和 JSON。自定义 C++ 类型会被跳过。

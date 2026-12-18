@@ -118,8 +118,8 @@ int main() {
   engine.setLogger([](LogLevel, const std::string&) {});  // 静音任务日志
 
   TaskSpec spec;
-  spec.slots["items"] = {"a", "b", "c"};
-  spec.slots["tier"] = "standard";
+  spec.params["items"] = {"a", "b", "c"};
+  spec.params["tier"] = "standard";
 
   std::printf("NebulaBT core benchmark (single-thread steady state)\n\n");
 

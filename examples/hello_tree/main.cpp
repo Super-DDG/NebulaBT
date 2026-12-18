@@ -1,6 +1,6 @@
 // NebulaBT Hello Tree:5 分钟上手示例。
 // 覆盖:同步节点、异步节点(跨线程 done 回调)、ForEach 动态展开、
-//       slots 注入、explain 执行报告。
+//       params 注入、explain 执行报告。
 
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/sdk/action.hpp>
@@ -71,8 +71,8 @@ int main() {
 
   TaskSpec spec;
   spec.task_type = "PRICE_CHECK";
-  spec.slots["user"] = "nebula";
-  spec.slots["watchlist"] = { "AAPL", "TSLA", "NVDA" };
+  spec.params["user"] = "nebula";
+  spec.params["watchlist"] = { "AAPL", "TSLA", "NVDA" };
 
   auto task = engine.submitFromText(kXml, spec);
   task.wait();

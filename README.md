@@ -108,7 +108,7 @@ int main() {
 
   TaskSpec spec;
   spec.task_type = "PRICE_CHECK";
-  spec.slots = { {"user", "nebula"}, {"watchlist", {"AAPL", "TSLA", "NVDA"}} };
+  spec.params = { {"user", "nebula"}, {"watchlist", {"AAPL", "TSLA", "NVDA"}} };
 
   auto task = engine.submitFromText(xml, spec);
   task.wait();

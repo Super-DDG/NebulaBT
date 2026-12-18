@@ -8,14 +8,17 @@
 #include <nebulabt/sdk/action.hpp>
 #include <nebulabt/testkit/mock.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 
 using namespace nebulabt;
 using BT::NodeStatus;
@@ -169,7 +172,7 @@ static void test_for_each() {
   engine.registerAction("Ok", std::make_shared<Ok>());
 
   TaskSpec spec;
-  spec.slots["items"] = { "a", "b", "c" };
+  spec.params["items"] = { "a", "b", "c" };
 
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="v4"><BehaviorTree ID="t">
@@ -186,7 +189,7 @@ static void test_for_each() {
   auto boom = std::make_shared<Boom>();
   engine.registerAction("Boom", boom);
   TaskSpec spec2;
-  spec2.slots["items"] = { "x", "y" };
+  spec2.params["items"] = { "x", "y" };
   auto task2 = engine.submitFromText(R"(
     <root BTCPP_format="v4"><BehaviorTree ID="t">
       <ForEach array="{items}" element="{item}">
@@ -205,7 +208,7 @@ static void test_for_each() {
 
   // 空数组:直接成功
   TaskSpec spec4;
-  spec4.slots["items"] = std::vector<std::string>{};
+  spec4.params["items"] = std::vector<std::string>{};
   auto task4 = engine.submitFromText(R"(
     <root BTCPP_format="v4"><BehaviorTree ID="t">
       <ForEach array="{items}" element="{item}"><Ok/></ForEach>
@@ -353,26 +356,26 @@ static void test_schema_submission_validation() {
   spec.schema = schema;
 
   // 缺 required 字段
-  spec.slots = { { "opt_int", 5 } };
+  spec.params = { { "opt_int", 5 } };
   CHECK(engine.submitFromText(xml, spec).empty());
 
   // 未知字段(拼写错误在加载期暴露)
-  spec.slots = { { "must_have", "x" }, { "typo_key", "y" } };
+  spec.params = { { "must_have", "x" }, { "typo_key", "y" } };
   CHECK(engine.submitFromText(xml, spec).empty());
 
   // 类型不符
-  spec.slots = { { "must_have", "x" }, { "opt_int", "not_int" } };
+  spec.params = { { "must_have", "x" }, { "opt_int", "not_int" } };
   CHECK(engine.submitFromText(xml, spec).empty());
 
   // 合法提交通过
-  spec.slots = { { "must_have", "x" }, { "opt_int", 7 } };
+  spec.params = { { "must_have", "x" }, { "opt_int", 7 } };
   auto task = engine.submitFromText(xml, spec);
   CHECK(!task.empty());
   CHECK(task.wait() == TaskState::Succeeded);
 
   // 无 schema:完全向后兼容(未知字段不报错)
   TaskSpec legacy;
-  legacy.slots = { { "anything", 1 } };
+  legacy.params = { { "anything", 1 } };
   auto legacyTask = engine.submitFromText(xml, legacy);
   CHECK(!legacyTask.empty());
   legacyTask.wait();
@@ -411,7 +414,7 @@ static void test_schema_typed_injection() {
   };
   TaskSpec spec;
   spec.schema = schema;
-  spec.slots = { { "n", 7 } };  // schema 声明 int -> 黑板真实 int
+  spec.params = { { "n", 7 } };  // schema 声明 int -> 黑板真实 int
 
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="v4"><BehaviorTree ID="t">
@@ -522,11 +525,11 @@ static void test_switch_n() {
     </BehaviorTree></root>)";
 
   TaskSpec spec;
-  spec.slots["mode"] = "b";
+  spec.params["mode"] = "b";
   CHECK(engine.submitFromText(xml, spec).wait() == TaskState::Succeeded);
   CHECK(*hit == "BranchB");
 
-  spec.slots["mode"] = "zz";  // 未命中 -> default
+  spec.params["mode"] = "zz";  // 未命中 -> default
   CHECK(engine.submitFromText(xml, spec).wait() == TaskState::Succeeded);
   CHECK(*hit == "DefaultBranch");
 }
@@ -775,7 +778,7 @@ static void test_pack_and_canary() {
   TaskSpec spec;
   spec.task_type = "M3_TASK";
   spec.pack_version = "1.0.0";
-  spec.slots["n"] = 4;
+  spec.params["n"] = 4;
   auto t1 = engine.submitTask(spec);
   CHECK(!t1.empty());
   CHECK(t1.wait() == TaskState::Succeeded);
@@ -785,7 +788,7 @@ static void test_pack_and_canary() {
   engine.setCanary("m3pack", "2.0.0", 100);
   TaskSpec spec2;
   spec2.task_type = "M3_TASK";
-  spec2.slots["n"] = 4;
+  spec2.params["n"] = 4;
   auto t2 = engine.submitTask(spec2);
   CHECK(!t2.empty());
   CHECK(t2.wait() == TaskState::Succeeded);
@@ -795,7 +798,7 @@ static void test_pack_and_canary() {
   engine.setCanary("m3pack", "2.0.0", 0);
   TaskSpec spec3;
   spec3.task_type = "M3_TASK";
-  spec3.slots["n"] = 4;
+  spec3.params["n"] = 4;
   spec3.pack_version = "1.0.0";
   CHECK(engine.submitTask(spec3).explain()["pack_version"] == "1.0.0");
 
@@ -831,7 +834,7 @@ static void test_pack_and_canary() {
 
     TaskSpec s;
     s.task_type = "M3_TASK";
-    s.slots["n"] = 2;
+    s.params["n"] = 2;
     auto t = engine2.submitTask(s);
     CHECK(t.wait() == TaskState::Failed);
     const auto failures = t.failures();
@@ -876,7 +879,7 @@ static void test_scripted_mock() {
       </RetryWithDelay>
     </BehaviorTree></root>)";
   TaskSpec spec;
-  spec.slots["loc"] = "kitchen";
+  spec.params["loc"] = "kitchen";
   auto task = engine.submitFromText(kXml, spec);
   CHECK(task.wait() == TaskState::Succeeded);  // 第 1 次失败,第 2 次成功
 
@@ -1196,8 +1199,8 @@ static void test_m7_observability() {
       </BehaviorTree></root>)",
       [&] {
         TaskSpec s;
-        s.slots["sku"] = "sku-9";
-        s.slots["qty"] = 3;
+        s.params["sku"] = "sku-9";
+        s.params["qty"] = 3;
         return s;
       }());
     CHECK(task.wait() == TaskState::Failed);
@@ -1460,13 +1463,13 @@ static void test_m8_agent() {
       </BehaviorTree></root>)";
 
     TaskSpec s1;
-    s1.slots["situation"] = "quiet sector";
+    s1.params["situation"] = "quiet sector";
     auto t1 = engine.submitFromText(xml, s1);
     CHECK(t1.wait() == TaskState::Succeeded);
     CHECK(*observed == "patrol");               // 分支写回 Output 端口
 
     TaskSpec s2;
-    s2.slots["situation"] = "anything";
+    s2.params["situation"] = "anything";
     auto t2 = engine.submitFromText(xml, s2);
     CHECK(t2.wait() == TaskState::Failed);      // 幻觉分支被拦截
     auto failures = t2.failures();
@@ -1659,7 +1662,7 @@ static void test_reactive_guard() {
     engine.registerAction("Ok", std::make_shared<Ok>());
 
     TaskSpec spec;
-    spec.slots["safe"] = true;
+    spec.params["safe"] = true;
     // schema 声明 → safe 按真实 bool 注入(FlipFalse 之后写 bool 才不冲突)
     spec.schema = nlohmann::json{
         {"slots", {{"safe", {{"type", "bool"}, {"required", true}}}}}};
@@ -1710,7 +1713,7 @@ static void test_reactive_guard() {
     Engine engine;
     engine.registerAction("Ok", std::make_shared<Ok>());
     TaskSpec spec;
-    spec.slots["safe"] = true;
+    spec.params["safe"] = true;
     auto task = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t">
         <ReactiveGuard while_true="{safe}" period_ms="40">
@@ -1953,7 +1956,7 @@ static void test_boundaries() {
     Engine engine;
     engine.registerAction("Ok", std::make_shared<Ok>());
     TaskSpec spec;
-    spec.slots["safe"] = true;
+    spec.params["safe"] = true;
     spec.schema = nlohmann::json{
         {"slots", {{"safe", {{"type", "bool"}, {"required", true}}}}}};
     auto task = engine.submitFromText(R"(
@@ -1992,7 +1995,7 @@ static void test_dynamic_access_and_yaml() {
     engine.registerAction("Probe", probe);
 
     TaskSpec spec;
-    spec.slots["floor"] = 3;
+    spec.params["floor"] = 3;
     spec.schema = nlohmann::json{
         {"slots", {{"floor", {{"type", "int"}, {"required", true}}}}}};
     auto task = engine.submitFromText(R"(
@@ -2048,7 +2051,7 @@ task_types:
     // YAML 声明的失败码与 JSON 同等生效
     TaskSpec s;
     s.task_type = "Y_TASK";
-    s.slots["n"] = 2;
+    s.params["n"] = 2;
     auto t = engine.submitTask(s);
     CHECK(t.wait() == TaskState::Succeeded);
   }
@@ -2164,7 +2167,7 @@ static void test_backlog_batch() {
     TaskSpec bad;
     bad.schema = nlohmann::json{
         {"slots", {{"must", {{"type", "int"}, {"required", true}}}}}};
-    bad.slots["wrong_key"] = 1;
+    bad.params["wrong_key"] = 1;
     auto t1 = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t"><Ok/></BehaviorTree></root>)",
       bad);
@@ -2194,7 +2197,7 @@ static void test_backlog_batch() {
     CHECK(ta.waitFor(std::chrono::milliseconds(500)) == TaskState::Canceled);
   }
 
-  // 2) 结构化黑板:json 数组 slots → ForEach element_json 结构化消费
+  // 2) 结构化黑板:json 数组 params → ForEach element_json 结构化消费
   {
     Engine engine;
     auto observed = std::make_shared<std::vector<std::string>>();
@@ -2224,7 +2227,7 @@ static void test_backlog_batch() {
     // schema 声明 json_array:黑板按真实 json 存储
     spec.schema = nlohmann::json{
         {"slots", {{"items", {{"type", "json_array"}, {"required", true}}}}}};
-    spec.slots["items"] = nlohmann::json::array({
+    spec.params["items"] = nlohmann::json::array({
         nlohmann::json{{"sku", "a1"}, {"qty", 2}, {"kind", "book"}},
         nlohmann::json{{"sku", "b2"}, {"qty", 1}, {"kind", "toy"}},
     });
@@ -2246,8 +2249,8 @@ static void test_backlog_batch() {
     auto probe = std::make_shared<Probe2>();
     engine.registerAction("Probe2", probe);
     TaskSpec spec;
-    spec.slots["flag"] = true;                      // 旧规则 dump 成 "true"
-    spec.slots["rows"] = nlohmann::json::array({   // 旧规则逐元素 dump
+    spec.params["flag"] = true;                      // 旧规则 dump 成 "true"
+    spec.params["rows"] = nlohmann::json::array({   // 旧规则逐元素 dump
         nlohmann::json{{"k", "v"}}});
     auto task = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t"><Probe2/></BehaviorTree></root>)",
@@ -2266,7 +2269,7 @@ static void test_backlog_batch() {
                           std::make_shared<LlmDecision>(hanging));
 
     TaskSpec spec;
-    spec.slots["situation"] = "x";
+    spec.params["situation"] = "x";
     spec.schema = nlohmann::json{
         {"slots", {{"situation", {{"type", "string"}, {"required", true}}}}}};
     auto t1 = engine.submitFromText(R"(
@@ -2293,7 +2296,97 @@ static void test_backlog_batch() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 兜底 tick(P0 回归:事件驱动引擎中"resetChild + return RUNNING"式树内
+// 循环原本必然停摆——树 RUNNING 且无 pending 事件时引擎不再调度任何 tick)
+// ---------------------------------------------------------------------------
+
+class SyncTick : public NebulaAction {
+public:
+  BT::PortsList providedPorts() const override { return {}; }
+  NodeStatus start(NebulaCtx&, const Done&) override {
+    return ++runs, NodeStatus::SUCCESS;
+  }
+  void halt(NebulaCtx&) override {}
+  static inline std::atomic<int> runs{0};
+};
+
+static const char* kLoopXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="loop">
+  <BehaviorTree ID="loop">
+    <KeepRunningUntilFailure>
+      <Sequence><SyncTick/></Sequence>
+    </KeepRunningUntilFailure>
+  </BehaviorTree>
+</root>)";
+
+static void test_sync_loop_tree_progresses() {
+  SyncTick::runs = 0;
+  Engine engine;
+  engine.registerAction("SyncTick", std::make_shared<SyncTick>());
+  auto task = engine.submitFromText(kLoopXml, {});
+  CHECK(static_cast<bool>(task));
+  task.waitFor(std::chrono::milliseconds(400));
+  // 兜底 tick 默认 50ms:400ms 内至少应推进数轮(此前恒为 1)
+  CHECK(SyncTick::runs.load() >= 3);
+  CHECK(task.cancel());
+  CHECK(task.wait() == TaskState::Canceled);
+}
+
+static void test_delay_loop_restarts() {
+  SyncTick::runs = 0;
+  Engine engine;
+  engine.registerAction("SyncTick", std::make_shared<SyncTick>());
+  // 第二轮 Delay 的定时器要等下一次 tick 才启动——修复前循环在第一轮后停摆
+  static const char* kXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="loop">
+  <BehaviorTree ID="loop">
+    <KeepRunningUntilFailure>
+      <Sequence><Delay delay_msec="60"><SyncTick/></Delay></Sequence>
+    </KeepRunningUntilFailure>
+  </BehaviorTree>
+</root>)";
+  auto task = engine.submitFromText(kXml, {});
+  CHECK(static_cast<bool>(task));
+  task.waitFor(std::chrono::milliseconds(800));
+  // 60ms 延时 + ≤50ms 兜底:800ms 内 ≥5 轮(修复前恒为 1)
+  CHECK(SyncTick::runs.load() >= 5);
+  CHECK(task.cancel());
+  CHECK(task.wait() == TaskState::Canceled);
+}
+
+static void test_fallback_tick_warning() {
+  SyncTick::runs = 0;
+  Engine engine;
+  std::mutex log_mu;
+  std::vector<std::string> logs;
+  engine.setLogger([&](LogLevel, const std::string& msg) {
+    std::lock_guard<std::mutex> lk(log_mu);
+    logs.push_back(msg);
+  });
+  engine.registerAction("SyncTick", std::make_shared<SyncTick>());
+  auto task = engine.submitFromText(kLoopXml, {});
+  CHECK(static_cast<bool>(task));
+  task.waitFor(std::chrono::milliseconds(300));
+  {
+    std::lock_guard<std::mutex> lk(log_mu);
+    const bool warned = std::any_of(logs.begin(), logs.end(),
+                                    [](const std::string& m) {
+                                      return m.find("fallback tick") != std::string::npos;
+                                    });
+    CHECK(warned);
+  }
+  CHECK(task.cancel());
+  CHECK(task.wait() == TaskState::Canceled);
+}
+
 int main() {
+  test_sync_loop_tree_progresses();
+  std::cout << "ok  sync loop tree progresses (fallback tick)\n";
+  test_delay_loop_restarts();
+  std::cout << "ok  delay loop restarts across rounds\n";
+  test_fallback_tick_warning();
+  std::cout << "ok  fallback tick warning\n";
   test_sync_flow_and_explain();
   std::cout << "ok  sync flow + explain\n";
   test_async_wake_from_other_thread();

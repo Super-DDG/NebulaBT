@@ -315,9 +315,9 @@ static TaskSpec deliverySpec(const std::string& item, const std::string& locatio
                              int graspRetry) {
   TaskSpec spec;
   spec.task_type = "DELIVER_ORDER";
-  spec.slots["target_item"] = item;
-  spec.slots["target_location"] = location;
-  spec.slots["grasp_retry"] = graspRetry;
+  spec.params["target_item"] = item;
+  spec.params["target_location"] = location;
+  spec.params["grasp_retry"] = graspRetry;
   return spec;
 }
 

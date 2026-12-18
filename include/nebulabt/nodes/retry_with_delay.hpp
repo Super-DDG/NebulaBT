@@ -10,7 +10,9 @@
 ///   期间返回 RUNNING;次数用尽:返回 FAILURE
 /// - 与 BT.CPP Timeout/装饰器自由组合
 
+#include "nebulabt/core/scheduler.hpp"
 #include <behaviortree_cpp/decorator_node.h>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <functional>
@@ -19,14 +21,18 @@
 namespace nebulabt {
 
 class Scheduler;
+namespace detail { struct EngineCore; }
 
 class RetryWithDelayNode : public BT::DecoratorNode {
 public:
   /// wake(task_id):由 Engine 注入,延时到期后唤醒对应任务
   using WakeFn = std::function<void(const std::string& task_id)>;
 
+  /// core 非空时,延时定时器经引擎登记(任务级 pending_wakes 计数,
+  /// 供兜底 tick 判断"无待决事件");为空时退化为裸调度器定时器
   RetryWithDelayNode(const std::string& name, const BT::NodeConfig& config,
-                     Scheduler* scheduler, WakeFn wake);
+                     Scheduler* scheduler, WakeFn wake,
+                     detail::EngineCore* core = nullptr);
 
   static BT::PortsList providedPorts();
 
@@ -35,9 +41,13 @@ public:
 
 private:
   std::string taskIdFromBlackboard() const;
+  Scheduler::TimerId scheduleDelay(const std::string& task_id,
+                                   std::chrono::milliseconds delay,
+                                   Scheduler::Job job);
 
   Scheduler* scheduler_;
   WakeFn wake_;
+  detail::EngineCore* core_ = nullptr;
   int attempts_left_ = 0;
   uint64_t budget_start_ = 0;
   uint64_t timer_ = 0;

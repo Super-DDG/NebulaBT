@@ -39,6 +39,13 @@ struct EngineLimits {
   /// (sink 落盘不受影响),并告警一次——上限太小会丢检查点事件,
   /// 恢复时已完成段被重执行,按任务事件量调大
   size_t max_journal_events = 1000;
+  /// 兜底 tick 周期(毫秒,0 = 关闭,默认 50)。树返回 RUNNING 而引擎
+  /// 已无任何待决事件(无在途异步完成、无节点定时器)时,按此周期兜底
+  /// tick 一次,并告警一次——"resetChild + return RUNNING"式树内同步
+  /// 循环(KeepRunningUntilFailure/Repeat 包纯同步子树)在此机制下仍能
+  /// 前进。周期越大越省 CPU、循环节奏越粗;关闭后此类树将停摆(仅推荐
+  /// 明确不接受树内循环的部署关闭)
+  uint64_t fallback_tick_ms = 50;
   /// Maximum number of retained signal keys (0 = unlimited).
   size_t max_signal_keys = 256;
 };

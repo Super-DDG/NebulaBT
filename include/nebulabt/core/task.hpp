@@ -16,6 +16,8 @@ struct TaskContext;
 struct EngineCore;
 }
 
+/// 注意拼写:这里用过去式 Succeeded/Failed/Canceled,
+/// 而 BT::NodeStatus 是 SUCCESS/FAILURE(现在式)——写断言时别混用
 enum class TaskState { Queued, Running, Succeeded, Failed, Canceled, Pausing, Paused, Stopping, Compensating };
 
 /// Admission policy when a requested resource is in use or has a queued claimant.
@@ -29,13 +31,15 @@ inline bool isTerminal(TaskState s) {
 struct TaskSpec {
   std::string task_id;    // 留空则自动生成
   std::string task_type;  // 注入黑板 task_type
-  /// slots 注入黑板规则:
+  /// params 注入黑板规则(1.5.0 由 `slots` 改名:Qt 的 `#define slots`
+  /// 宏会吞掉该标识符,集成 Qt 的工程无法编译——新名字避开了保留字冲突):
   ///   schema 声明为 int/double/bool 且类型匹配 -> 按真实类型注入
   ///   string -> 黑板 string
   ///   array  -> 黑板 vector<string>(ForEach 直接可用)
   ///   其它   -> dump() 为 string
-  nlohmann::json slots = nlohmann::json::object();
-  /// 任务 slots schema(可选;格式见 core/schema.hpp)。
+  nlohmann::json params = nlohmann::json::object();
+  /// 任务 params schema(可选;格式见 core/schema.hpp,JSON 键名仍为
+  /// "slots" 以保持树包清单向后兼容)。
   /// 提供后启用加载期严格校验:L1 提交↔schema + L2 树↔schema 数据流检查;
   /// 不提供 = 关闭校验,完全向后兼容。
   nlohmann::json schema = nlohmann::json::object();

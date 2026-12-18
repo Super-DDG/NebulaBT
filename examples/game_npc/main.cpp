@@ -284,7 +284,7 @@ int main() {
   world->reset();
   world->player_dist.store(2.0);
   TaskSpec specB;
-  specB.slots["mood"] = "friendly";
+  specB.params["mood"] = "friendly";
   auto taskB = engine.submitFromText(kXml, specB);
   CHECK(taskB.waitFor(std::chrono::seconds(5)) == TaskState::Succeeded);
   CHECK(world->last_action == "Greet");
@@ -294,7 +294,7 @@ int main() {
   world->reset();
   world->player_dist.store(2.0);
   TaskSpec specC;
-  specC.slots["mood"] = "grumpy";
+  specC.params["mood"] = "grumpy";
   auto taskC = engine.submitFromText(kXml, specC);
   CHECK(taskC.waitFor(std::chrono::seconds(5)) == TaskState::Succeeded);
   CHECK(world->last_action == "Threaten");
@@ -308,7 +308,7 @@ int main() {
     world->player_dist.store(2.0);  // 真实项目中由感知系统更新
   }).detach();
   TaskSpec specD;
-  specD.slots["mood"] = "friendly";
+  specD.params["mood"] = "friendly";
   auto taskD = engine.submitFromText(kXml, specD);
   CHECK(taskD.waitFor(std::chrono::seconds(5)) == TaskState::Succeeded);
   CHECK(world->last_action == "Greet");        // 打断后走了交互分支
