@@ -163,6 +163,12 @@ bool Scheduler::advanceVirtualTime(uint64_t ms) {
   if (stopped_ || draining_) return false;
   vclock_->advance(ms);
   cv_.notify_all();
+  if (manual_) {
+    // 无自带线程:物化的到期作业在调用线程内就地执行完(两相推进
+    // 语义不变——advance 返回后引擎状态确定)
+    runReady(lk);
+    return !stopped_ && !draining_;
+  }
   cv_.wait(lk, ready);
   return !stopped_ && !draining_;
 }
@@ -176,12 +182,91 @@ void Scheduler::drainAndStop() {
     abandonedTimers.swap(timers_);
     timer_index_.clear();
     cv_.notify_all();
-    cv_.wait(lk, [&] { return jobs_.empty() && !in_flight_; });
+    if (manual_) {
+      // 无自带线程:剩余收尾作业在调用线程就地执行
+      runReady(lk);
+    } else {
+      cv_.wait(lk, [&] { return jobs_.empty() && !in_flight_; });
+    }
     stopped_ = true;
   }
   cv_.notify_all();
   if (thread_.joinable()) thread_.join();
   running_.store(false);
+}
+
+void Scheduler::setManualMode(bool enable) {
+  std::thread worker;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (enable == manual_) return;
+    manual_ = enable;
+    if (enable && !stopped_) {
+      // 停掉自带线程,队列与定时器原样保留,改由 poll() 驱动
+      stopped_ = true;
+      cv_.notify_all();
+      worker = std::move(thread_);
+    }
+  }
+  // 必须先 join(stopped_ 保持 true)再恢复 stopped_=false——持锁翻转会让
+  // 工作线程错过停止标志,join 永久阻塞。窗口内 post 被拒:文档要求在
+  // submit 之前切换
+  if (worker.joinable()) worker.join();
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    stopped_ = false;
+    draining_ = false;
+    running_.store(true);
+  }
+}
+
+size_t Scheduler::poll() {
+  std::unique_lock<std::mutex> lk(mu_);
+  if (!manual_ || stopped_ || draining_) return 0;
+  const size_t executed = runReady(lk);
+  cv_.notify_all();
+  return executed;
+}
+
+size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
+  size_t executed = 0;
+  bool lastWasTimer = false;
+  while (true) {
+    Job job;
+    const auto now = nowLocked();
+    auto timer = timers_.begin();
+    if (timer != timers_.end() && timer->first.first <= now &&
+        (!lastWasTimer || jobs_.empty())) {
+      lastWasTimer = true;
+      const auto id = timer->first.second;
+      if (timer->second.repeat) {
+        job = timer->second.job;
+        auto entry = timers_.extract(timer);
+        entry.key().first = deadlineAfter(now, entry.mapped().delay);
+        timer_index_.at(id) = timers_.insert(std::move(entry)).position;
+      } else {
+        job = std::move(timer->second.job);
+        timer_index_.erase(id);
+        timers_.erase(timer);
+      }
+    } else if (!jobs_.empty()) {
+      lastWasTimer = false;
+      job = std::move(jobs_.front().job);
+      if (jobs_.front().counted) --pending_jobs_;
+      jobs_.pop_front();
+    } else {
+      break;
+    }
+
+    in_flight_ = true;
+    lk.unlock();
+    runGuarded(job);
+    job = nullptr;
+    lk.lock();
+    in_flight_ = false;
+    ++executed;
+  }
+  return executed;
 }
 
 void Scheduler::loop() {

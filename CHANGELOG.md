@@ -3,6 +3,32 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-19
+
+### 新增(M9,来自 kitto-cat 集成愿望清单)
+
+- **跨任务黑板继承**:`TaskSpec::inherit_blackboard_from` 指定历史任务,
+  提交时其终态黑板快照并入 params(同键由 params 覆盖)。终态自动捕获快照,
+  保留容量 `EngineLimits::max_retained_blackboards`(默认 64,0 = 关闭)。
+  task-per-cycle 常驻业务不再手工搬运跨轮数据;journal 记录
+  `blackboard_inherited`。框架注入键(task_id/task_type/@ 内部键)不入快照。
+- **explain 黑板快照**:`TaskHandle::explain(true)` 附带按键列出的黑板
+  `blackboard` 对象(排除框架键);RUNNING 中调用随树快照在调度线程内采集。
+- **用户定时器接入虚拟时钟**:`NebulaCtx::scheduleTimer(delay, job)` 公开——
+  用户异步节点的等待(心跳/截止/类 QTimer 轮询)经引擎调度器,虚拟时钟
+  模式下随 `advanceTime` 推进,测试零真实等待。每次激活至多一个在途定时器,
+  done/halt 自动注销。
+- **外部循环驱动(Qt 集成桥,零 Qt 依赖)**:`Engine::setExternalLoop()` +
+  `Engine::poll()`——调度器停掉自带线程,宿主事件循环(QTimer/epoll/loop)
+  周期调用 poll() 推进作业与到期定时器,全部回调改在宿主线程串行执行,
+  免去每个异步动作手写 `QMetaObject::invokeMethod` 封送。虚拟时钟组合时
+  advanceTime 在调用线程内就地物化到期作业(两相推进语义不变)。
+
+### 修复
+
+- `Scheduler::setManualMode` 持锁翻转 `stopped_` 导致工作线程错过停止标志、
+  join 永久阻塞(外部循环模式切换死锁)。
+
 ## [1.5.0] - 2026-12-19
 
 ### 修复

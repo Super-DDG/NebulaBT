@@ -46,6 +46,9 @@ struct EngineLimits {
   /// 前进。周期越大越省 CPU、循环节奏越粗;关闭后此类树将停摆(仅推荐
   /// 明确不接受树内循环的部署关闭)
   uint64_t fallback_tick_ms = 50;
+  /// 跨任务黑板继承(M9):终态任务的黑板快照保留条数(0 = 关闭)。
+  /// 超限按提交顺序淘汰最旧;TaskSpec::inherit_blackboard_from 消费
+  size_t max_retained_blackboards = 64;
   /// Maximum number of retained signal keys (0 = unlimited).
   size_t max_signal_keys = 256;
 };
@@ -133,6 +136,20 @@ public:
   /// 仅虚拟时钟模式:推进虚拟时间 ms,到期定时器(超时/重试延时/
   /// watchdog 巡检)随即在调度线程触发。真实时钟模式无效并告警。
   void advanceTime(uint64_t ms);
+
+  /// 外部循环驱动(M9,Qt 集成等):停掉调度器自带线程,改由宿主在
+  /// 自己的事件循环里周期调用 poll() 推进——全部调度作业与定时器回调
+  /// 改在宿主线程串行执行,业务回调控派发回宿主线程,免去每个异步动作
+  /// 手写 QMetaObject::invokeMethod 封送。建议在任何 submit 之前调用。
+  /// 单向开关(本版本不支持交还线程)。
+  void setExternalLoop(bool enable = true);
+
+  /// 处理一轮待决作业与到期定时器(非阻塞;仅 setExternalLoop 后有效,
+  /// 返回执行的作业数)。宿主须固定在同一线程轮询——Qt 即主线程:
+  ///   QTimer* timer = new QTimer(window);
+  ///   QObject::connect(timer, &QTimer::timeout, [&engine] { engine.poll(); });
+  ///   timer->start(10);   // 10ms 粒度足够(兜底 tick 默认 50ms)
+  size_t poll();
 
   /// 失败码登记表(M8):失败码是接口——先声明后使用。
   /// 声明后,ctx.fail() 使用未登记的码会在 FailureRecord 标记

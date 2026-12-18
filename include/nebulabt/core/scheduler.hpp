@@ -70,8 +70,23 @@ public:
   /// 用于 Engine 析构:保证已投递的收尾作业(如取消任务)真正执行。
   void drainAndStop();
 
+  /// 外部循环驱动模式(M9,单次开关):停掉自带线程,改由宿主在
+  /// 自己的事件循环里周期性调用 poll() 推进。用于 Qt 集成——调度作业
+  /// 与定时器回调改在宿主线程(QTimer 驱动 poll 的线程)串行执行,
+  /// 业务回调控 dispatch 回宿主线程免去 QMetaObject 封送。
+  /// 建议在任何 submit 之前调用。无返回线程模式的能力(单向开关)。
+  void setManualMode(bool enable = true);
+
+  /// 手动模式下处理一轮待决工作(非阻塞):执行全部排队作业与到期
+  /// 定时器,repeat 定时器重新排期。返回执行的作业数。
+  /// 仅调用线程安全:宿主必须固定在同一线程轮询(与 Qt 主线程一致)。
+  /// 非手动模式调用是 no-op 返回 0。
+  size_t poll();
+
   /// 仅虚拟时钟模式:推进虚拟时间并把到期定时器按(到期时间,注册序)
   /// 物化为调度作业。真实时钟模式返回 false。
+  /// 手动模式下,物化的到期作业在调用线程内就地执行完才返回(两相推进
+  /// 语义不变);非手动模式仍由调度线程执行。
   bool advanceVirtualTime(uint64_t ms);
 
 private:
@@ -90,8 +105,12 @@ private:
   bool idleLocked() const;
   void loop();
   void runGuarded(const Job& job);
+  /// 执行就绪作业与到期定时器直到无就绪项(持锁进入,返回时仍持锁)。
+  /// loop() 与手动模式(poll/advanceVirtualTime/drainAndStop)共用
+  size_t runReady(std::unique_lock<std::mutex>& lk);
 
   std::shared_ptr<VirtualClock> vclock_;  // 非空 = 虚拟时钟模式
+  bool manual_ = false;                   // 外部循环驱动(M9):无自带线程
   std::thread thread_;
   std::mutex mu_;
   std::condition_variable cv_;

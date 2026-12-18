@@ -83,6 +83,9 @@ struct TaskContext {
   bool submission_persisted = false;
   bool trace_nodes = false;
   bool native_polling = false;
+  // 跨任务黑板继承(M9):来源任务与并入键数(仅 journal 记录用)
+  std::string inherited_from;
+  size_t inherited_keys = 0;
   uint64_t journal_sequence = 0;
   uint64_t submitted_ms = 0;
   uint64_t compensation_timeout_ms = 0;

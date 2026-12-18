@@ -93,7 +93,32 @@ std::vector<JournalEvent> TaskHandle::journal() const {
   return ctx_->journal;
 }
 
-nlohmann::json TaskHandle::explain() const {
+// 黑板快照(M9):键 -> 当前值,排除 @ 框架键。必须在调度线程或任务终态后
+// 调用(与树快照同一约束);不支持的黑板类型经 anyToJson 导出 null
+namespace detail {
+nlohmann::json snapshotTreeBlackboard(BT::Tree& tree) {
+  nlohmann::json bb = nlohmann::json::object();
+  auto root = tree.rootBlackboard();
+  if (!root) {
+    return bb;
+  }
+  for (const auto key_view : root->getKeys()) {
+    const std::string key(key_view);
+    // 框架键不对外:任务身份(injectSlots 以普通键注入 task_id/task_type)
+    // 与 @ 内部键。绝不能进快照/快照继承——否则下个任务的 task_id 被
+    // 覆盖成来源任务的身份
+    if (key.empty() || key.front() == '@' || key == "task_id" || key == "task_type") {
+      continue;
+    }
+    if (auto entry = root->getAnyLocked(key)) {
+      bb[key] = nebulabt::anyToJson(entry);
+    }
+  }
+  return bb;
+}
+} // namespace detail
+
+nlohmann::json TaskHandle::explain(bool include_blackboard) const {
   if (!ctx_) {
     return nlohmann::json();
   }
@@ -118,6 +143,9 @@ nlohmann::json TaskHandle::explain() const {
     if (isTerminal(ctx_->state.load())) {
       j["tree"] = detail::explainTreeNode(ctx_->tree->rootNode(), "",
                                           ctx_->node_stats.get());
+      if (include_blackboard) {
+        j["blackboard"] = detail::snapshotTreeBlackboard(*ctx_->tree);
+      }
     } else if (core_) {
       // 快照状态必须共享:explain() 超时返回后 job 仍会(迟到)执行,
       // 栈上引用会悬垂成 UB;job 与等待方经 shared_ptr 安全交接。
@@ -126,19 +154,25 @@ nlohmann::json TaskHandle::explain() const {
       struct SnapState {
         std::mutex mu;                    // 只保护 snap
         nlohmann::json snap;
+        nlohmann::json blackboard = nlohmann::json::object();
         std::atomic<bool> done{false};
       };
       auto ctx = ctx_;
       auto st = std::make_shared<SnapState>();
-      if (core_->scheduler.post([ctx, st] {
+      if (core_->scheduler.post([ctx, st, include_blackboard] {
             nlohmann::json snap;
+            nlohmann::json bb = nlohmann::json::object();
             if (ctx->tree && ctx->tree->rootNode()) {
               snap = detail::explainTreeNode(ctx->tree->rootNode(), "",
                                              ctx->node_stats.get());
+              if (include_blackboard) {
+                bb = detail::snapshotTreeBlackboard(*ctx->tree);
+              }
             }
             {
               std::lock_guard<std::mutex> lk(st->mu);
               st->snap = std::move(snap);
+              st->blackboard = std::move(bb);
             }
             st->done.store(true, std::memory_order_release);
           })) {
@@ -152,6 +186,9 @@ nlohmann::json TaskHandle::explain() const {
         if (st->done.load(std::memory_order_acquire)) {
           std::lock_guard<std::mutex> lk(st->mu);
           j["tree"] = std::move(st->snap);
+          if (include_blackboard) {
+            j["blackboard"] = std::move(st->blackboard);
+          }
         } else {
           j["tree_snapshot"] =
               "unavailable (scheduler busy or called from scheduler thread)";

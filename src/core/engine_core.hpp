@@ -19,6 +19,11 @@
 namespace nebulabt {
 namespace detail {
 
+/// 黑板快照:键 -> 当前值(排除 @ 框架键;不支持类型导出 null)。
+/// 须在调度线程或任务终态后调用(定义于 task.cpp)
+nlohmann::json snapshotTreeBlackboard(BT::Tree& tree);
+
+
 struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                     ISagaHost, IGuardHost {
   // 外联析构(诊断见 engine_core.cpp):隐式内联析构 + 本类成员布局
@@ -98,6 +103,16 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                                        Scheduler::TimerSpec spec);
   /// 取消任务级定时器并释放计数;未登记的 id(已触发的 one-shot)是 no-op
   void cancelTaskTimer(const std::string& task_id, Scheduler::TimerId id);
+
+  // ---- 跨任务黑板继承(M9)----
+  /// 终态任务的黑板快照(order -> {task_id, snapshot}),mu 保护;
+  /// 容量 limits.max_retained_blackboards(0 = 不捕获),按提交顺序淘汰
+  std::map<uint64_t, std::pair<std::string, nlohmann::json>> retained_blackboards;
+  uint64_t retained_order = 0;
+  /// 提交前把 inherit_blackboard_from 指向的快照并入 spec.params
+  /// (params 同键覆盖继承值)。返回错误串(空 = 成功),inherited_count
+  /// 输出实际并入键数(含被覆盖键不计)
+  std::string mergeInheritedBlackboard(TaskSpec& spec, size_t* inherited_count);
 
   /// 启动任务的 watchdog 巡检定时器(interval>0 时)
   void checkWatchdog(const std::shared_ptr<TaskContext>& ctx, uint64_t interval);

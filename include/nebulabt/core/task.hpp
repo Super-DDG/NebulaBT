@@ -76,6 +76,12 @@ struct TaskSpec {
   bool trace_nodes = false;
   /// Optional pack identity when several packs provide the same task type.
   std::string pack_name;
+  /// 黑板继承(M9,可选):提交时并入指定历史任务终态的黑板快照
+  /// (同键由 params 覆盖)。快照在本进程内保留(容量
+  /// EngineLimits::max_retained_blackboards,默认 64,0 = 关闭);
+  /// 服务 task-per-cycle 常驻业务——跨轮记忆不再手工搬运 params。
+  /// 注意:spec.schema 存在时,继承键同样受 L1 校验(需在 schema 声明)
+  std::string inherit_blackboard_from;
 };
 
 /// 任务句柄
@@ -118,8 +124,12 @@ public:
   /// 任务事件日志快照(可整体作为新任务的 resume_journal)
   std::vector<JournalEvent> journal() const;
 
-  /// 执行报告:树形结构 + 各节点状态 + 失败记录
-  nlohmann::json explain() const;
+  /// 执行报告:树形结构 + 各节点状态 + 失败记录。
+  /// include_blackboard = true 时附带 "blackboard" 对象(键 -> 当前值,
+  /// 排除 @ 框架键;不支持的黑板类型导出 null)——排查 params 注入、
+  /// 端口类型锁问题时按键列出黑板,避免大黑板全量 dump 的顾虑由调用方
+  /// 自己控制。任务 RUNNING 中调用同样安全(随树快照在调度线程内采集)
+  nlohmann::json explain(bool include_blackboard = false) const;
 
 private:
   friend class Engine;

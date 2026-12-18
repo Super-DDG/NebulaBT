@@ -343,6 +343,29 @@ void EngineCore::cancelTaskTimer(const std::string& task_id, Scheduler::TimerId 
   }
 }
 
+std::string EngineCore::mergeInheritedBlackboard(TaskSpec& spec,
+                                                 size_t* inherited_count) {
+  std::lock_guard<std::mutex> lock(mu);
+  if (limits.max_retained_blackboards == 0) {
+    return "blackboard inheritance is disabled (max_retained_blackboards = 0)";
+  }
+  for (const auto& [order, entry] : retained_blackboards) {
+    if (entry.first != spec.inherit_blackboard_from) continue;
+    size_t merged = 0;
+    if (entry.second.is_object()) {
+      for (auto it = entry.second.begin(); it != entry.second.end(); ++it) {
+        if (!spec.params.contains(it.key())) {
+          spec.params[it.key()] = it.value();
+          ++merged;
+        }
+      }
+    }
+    if (inherited_count) *inherited_count = merged;
+    return {};
+  }
+  return "unknown inherit_blackboard_from task '" + spec.inherit_blackboard_from + "'";
+}
+
 void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
                             const std::string& reason) {
   if (ctx->finished.load()) return;
@@ -378,6 +401,26 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
         it = task_timers.erase(it);
       } else {
         ++it;
+      }
+    }
+  }
+  // 跨任务黑板继承(M9):终态捕获黑板快照,供后续任务 inherit 引用。
+  // 已终态,直接遍历安全;同 task_id 重提交时淘汰旧快照
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    if (limits.max_retained_blackboards != 0 && ctx->tree) {
+      auto snap = snapshotTreeBlackboard(*ctx->tree);
+      for (auto it = retained_blackboards.begin(); it != retained_blackboards.end();) {
+        if (it->second.first == ctx->task_id) {
+          it = retained_blackboards.erase(it);
+        } else {
+          ++it;
+        }
+      }
+      retained_blackboards.emplace(++retained_order,
+                                   std::make_pair(ctx->task_id, std::move(snap)));
+      while (retained_blackboards.size() > limits.max_retained_blackboards) {
+        retained_blackboards.erase(retained_blackboards.begin());
       }
     }
   }

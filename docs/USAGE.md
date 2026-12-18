@@ -997,3 +997,50 @@ auto error = engine.checkRecoveryPack(journal);
 
 激活版本只影响新提交，回滚会清除该包的灰度规则。显式版本和恢复日志优先级保持不变。
 树包必须按版本归档并保持可读；预检查会用已注册动作解析历史任务对应的树文件。
+
+---
+
+## 20. 跨任务黑板继承(M9)
+
+task-per-cycle 常驻业务(循环播放/轮询采集)每轮是新黑板。跨轮记忆不再手工
+搬运 params:提交时声明来源任务,引擎把它**终态时的黑板快照**并入本任务
+(同键由 params 覆盖):
+
+```cpp
+// 每轮结束(任务终态)时引擎自动捕获快照(默认保留最近 64 条,
+// EngineLimits::max_retained_blackboards,0 = 关闭)
+TaskSpec next;
+next.inherit_blackboard_from = previous.taskId();   // 并入上一轮黑板
+next.params["pos"] = "dock";                        // 同键覆盖
+auto task = engine.submitFromText(xml, next);
+```
+
+- 快照在本进程内保留;跨进程传递仍走 Checkpoint + resume_journal
+- 来源任务不存在/已被淘汰 → 提交被拒(`task.error()` 说明)
+- `spec.schema` 存在时,继承键同样受 L1 校验(需要在 schema 里声明)
+- journal 记录 `blackboard_inherited` 事件(source + keys)
+- 框架注入键(`task_id`/`task_type`/`@` 内部键)不进快照——不会污染任务身份
+
+explain 排障时按键查看黑板:`task.explain(true)["blackboard"]`(排除框架键;
+RUNNING 中调用随树快照在调度线程内采集,与 `explain()` 同等安全)。
+
+## 21. 外部循环驱动:Qt 事件循环集成(M9)
+
+调度器默认自带线程;GUI 宿主(如 Qt)可停掉它,用自己的事件循环驱动——
+全部调度作业与定时器回调改在**宿主线程**串行执行,业务回调天然线程安全,
+免去每个异步动作手写 `QMetaObject::invokeMethod` 封送:
+
+```cpp
+Engine engine;
+engine.setExternalLoop();   // 停掉调度器线程(建议在任何 submit 之前)
+
+// Qt 主线程定时器驱动 poll()(非阻塞;处理排队作业 + 到期定时器)
+auto* timer = new QTimer(window);
+QObject::connect(timer, &QTimer::timeout, [&engine] { engine.poll(); });
+timer->start(10);           // 10ms 粒度足够(兜底 tick 默认 50ms)
+```
+
+- `poll()` 返回本轮执行的作业数;必须固定在同一线程轮询(Qt 即主线程)
+- 与虚拟时钟组合:`advanceTime` 在调用线程内就地物化到期作业(测试零等待)
+- `NebulaCtx::scheduleTimer(delay, job)` 用户定时器同样经此驱动;虚拟时钟
+  模式下随 `advanceTime` 推进,异步节点的等待在测试中零真实等待

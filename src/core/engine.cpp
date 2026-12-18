@@ -560,6 +560,14 @@ void Engine::advanceTime(uint64_t ms) {
   }
 }
 
+void Engine::setExternalLoop(bool enable) {
+  core_->scheduler.setManualMode(enable);
+}
+
+size_t Engine::poll() {
+  return core_->scheduler.poll();
+}
+
 void Engine::declareFailureCodes(
     const std::map<std::string, std::string>& codes) {
   for (const auto& [code, desc] : codes) {
@@ -578,6 +586,7 @@ void Engine::setWatchdog(std::chrono::milliseconds interval,
 TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
                               const std::string& packVersion) {
+  std::optional<std::pair<std::string, size_t>> inheritedInfo;
   if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
   if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
   detail::ResumeSource source;
@@ -598,10 +607,21 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
   }
   std::vector<std::string> parseErrors;  // schema 格式问题已在 validateTask 上报
   const auto defs = parseSlotSchema(spec.schema, parseErrors);
+  // 跨任务黑板继承(M9):先并入历史快照再校验/注入(params 同键覆盖)
+  if (!spec.inherit_blackboard_from.empty()) {
+    size_t inheritedKeys = 0;
+    const auto inheritError = core_->mergeInheritedBlackboard(spec, &inheritedKeys);
+    if (!inheritError.empty()) return TaskHandle(inheritError);
+    inheritedInfo = std::make_pair(spec.inherit_blackboard_from, inheritedKeys);
+  }
   detail::injectSlots(*tree, spec, defs);
   auto ctx = std::make_shared<detail::TaskContext>();
   ctx->task_id = spec.task_id;
   ctx->task_type = spec.task_type;
+  if (inheritedInfo) {
+    ctx->inherited_from = inheritedInfo->first;
+    ctx->inherited_keys = inheritedInfo->second;
+  }
   ctx->resources = std::move(spec.resources);
   std::sort(ctx->resources.begin(), ctx->resources.end());
   ctx->resources.erase(std::unique(ctx->resources.begin(), ctx->resources.end()), ctx->resources.end());
@@ -739,6 +759,11 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
       }
       core->active.emplace(spec.task_id, ctx);
       if (!core->scheduler.postTask([core, ctx] {
+            if (!ctx->inherited_from.empty()) {
+              core->appendJournal(ctx, "blackboard_inherited",
+                                  {{"source", ctx->inherited_from},
+                                   {"keys", ctx->inherited_keys}});
+            }
             core->recordSubmitted(ctx);
             if (ctx->runnable.load()) {
               core->tickTask(ctx);

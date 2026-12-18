@@ -1098,6 +1098,32 @@ static void test_limits() {
 
 // ---- M6.1:虚拟时钟(重试/超时/watchdog 零真实等待)----
 static void test_virtual_clock() {
+  // 0) 用户定时器(NebulaCtx::scheduleTimer,M9):随 advanceTime 推进,
+  //    用户异步节点的等待在测试中零真实等待
+  {
+    auto clock = std::make_shared<VirtualClock>();
+    Engine engine(clock);
+    class DelayedPoll : public NebulaAction {
+    public:
+      BT::PortsList providedPorts() const override { return {}; }
+      BT::NodeStatus start(NebulaCtx& ctx, const Done& done) override {
+        (void)ctx.scheduleTimer(std::chrono::milliseconds(5000), [done] {
+          done(BT::NodeStatus::SUCCESS, {});
+        });
+        return BT::NodeStatus::RUNNING;
+      }
+      void halt(NebulaCtx&) override {}
+    };
+    engine.registerAction("DelayedPoll", std::make_shared<DelayedPoll>());
+    auto task = engine.submitFromText(R"(
+      <root BTCPP_format="v4"><BehaviorTree ID="t"><DelayedPoll/></BehaviorTree></root>)");
+    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    engine.advanceTime(4999);
+    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    engine.advanceTime(1);
+    CHECK(task.wait() == TaskState::Succeeded);
+  }
+
   // 1) RetryWithDelay:延时随 advanceTime 推进,重试耗尽即失败
   {
     auto clock = std::make_shared<VirtualClock>();
@@ -2413,6 +2439,155 @@ static void test_signal_wait_no_fallback_warning() {
   CHECK(SyncTick::runs.load() == 1);
 }
 
+// ---------------------------------------------------------------------------
+// M9:跨任务黑板继承 / explain 黑板快照 / 外部循环驱动
+// ---------------------------------------------------------------------------
+
+class Mark : public NebulaAction {
+public:
+  BT::PortsList providedPorts() const override {
+    return { BT::OutputPort<std::string>("steps") };
+  }
+  NodeStatus start(NebulaCtx& ctx, const Done&) override {
+    ctx.out("steps", std::string("42"));
+    return NodeStatus::SUCCESS;
+  }
+};
+
+class CopyIn : public NebulaAction {
+public:
+  BT::PortsList providedPorts() const override {
+    return { BT::InputPort<std::string>("in"),
+             BT::OutputPort<std::string>("echo") };
+  }
+  NodeStatus start(NebulaCtx& ctx, const Done&) override {
+    ctx.out("echo", ctx.in<std::string>("in"));
+    return NodeStatus::SUCCESS;
+  }
+};
+
+static const char* kInheritXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="t">
+  <BehaviorTree ID="t">
+    <Sequence><Mark steps="{steps}"/><CopyIn in="{pos}" echo="{echo}"/></Sequence>
+  </BehaviorTree>
+</root>)";
+
+static void test_blackboard_inheritance() {
+  Engine engine;
+  engine.registerAction("Mark", std::make_shared<Mark>());
+  engine.registerAction("CopyIn", std::make_shared<CopyIn>());
+
+  // 第一轮:写入 pos 与 steps
+  TaskSpec first;
+  first.task_id = "gen-1";
+  first.params["pos"] = "lobby";
+  auto t1 = engine.submitFromText(kInheritXml, first);
+  CHECK(static_cast<bool>(t1));
+  CHECK(t1.wait() == TaskState::Succeeded);
+
+  // 第二轮:继承第一轮黑板,params 同键覆盖
+  TaskSpec second;
+  second.task_id = "gen-2";
+  second.inherit_blackboard_from = "gen-1";
+  second.params["pos"] = "dock";
+  auto t2 = engine.submitFromText(kInheritXml, second);
+  CHECK(static_cast<bool>(t2));
+  CHECK(t2.wait() == TaskState::Succeeded);
+  const auto bb = t2.explain(true)["blackboard"];
+  CHECK(bb["steps"] == "42");   // 继承自 gen-1
+  CHECK(bb["pos"] == "dock");   // params 覆盖继承值
+  CHECK(bb["echo"] == "dock");
+  const auto& jr = t2.journal();
+  CHECK(std::any_of(jr.begin(), jr.end(), [](const JournalEvent& e) {
+    return e.event == "blackboard_inherited";
+  }));
+
+  // 未知来源任务:提交被拒
+  TaskSpec bad;
+  bad.inherit_blackboard_from = "no-such-task";
+  CHECK(engine.submitFromText(kInheritXml, bad).empty());
+
+  // 容量淘汰:只保留 1 条快照后,gen-1 不可再引用
+  EngineLimits limits;
+  limits.max_retained_blackboards = 1;
+  engine.setLimits(limits);
+  TaskSpec third;
+  third.task_id = "gen-3";
+  auto t3 = engine.submitFromText(kInheritXml, third);
+  CHECK(t3.wait() == TaskState::Succeeded);  // 淘汰 gen-1,保留 gen-3
+  TaskSpec fourth;
+  fourth.inherit_blackboard_from = "gen-1";
+  CHECK(engine.submitFromText(kInheritXml, fourth).empty());
+  TaskSpec fifth;
+  fifth.inherit_blackboard_from = "gen-3";
+  CHECK(static_cast<bool>(engine.submitFromText(kInheritXml, fifth)));
+}
+
+static void test_explain_blackboard_snapshot() {
+  Engine engine;
+  engine.registerAction("Mark", std::make_shared<Mark>());
+  engine.registerAction("CopyIn", std::make_shared<CopyIn>());
+  TaskSpec spec;
+  spec.params["pos"] = "dock";
+  auto task = engine.submitFromText(kInheritXml, spec);
+  CHECK(static_cast<bool>(task));
+  CHECK(task.wait() == TaskState::Succeeded);
+
+  // 默认不带黑板
+  const auto plain = task.explain();
+  CHECK(!plain.contains("blackboard"));
+  // 显式携带:按键列出,排除 @ 框架键
+  const auto full = task.explain(true);
+  CHECK(full.contains("blackboard"));
+  const auto& bb = full["blackboard"];
+  CHECK(bb["steps"] == "42");
+  CHECK(bb["pos"] == "dock");
+  bool hasFrameworkKey = false;
+  for (auto it = bb.begin(); it != bb.end(); ++it) {
+    if (!it.key().empty() && it.key()[0] == '@') hasFrameworkKey = true;
+  }
+  CHECK(!hasFrameworkKey);
+}
+
+static void test_external_loop() {
+  Engine engine;
+  engine.setExternalLoop();
+  engine.registerAction("Ok", std::make_shared<Ok>());
+
+  // 提交后无线程推进:poll 才前进
+  TaskSpec spec;
+  spec.timeout_ms = 3000;
+  auto task = engine.submitFromText(
+      "<root BTCPP_format=\"v4\"><BehaviorTree ID=\"t\"><Ok/></BehaviorTree></root>",
+      spec);
+  CHECK(static_cast<bool>(task));
+  // 无线程推进:poll 之前保持 QUEUED
+  CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Queued);
+  size_t executed = 0;
+  for (int i = 0; i < 100 && !isTerminal(task.state()); ++i) {
+    executed += engine.poll();
+  }
+  CHECK(executed > 0);
+  CHECK(task.state() == TaskState::Succeeded);
+
+  // 真实时钟定时器同样由 poll 物化:超时到点后 poll 触发终态
+  TaskSpec timeoutSpec;
+  timeoutSpec.timeout_ms = 100;
+  auto slow = engine.submitFromText(R"(
+    <root BTCPP_format="v4"><BehaviorTree ID="t">
+      <KeepRunningUntilFailure><Ok/></KeepRunningUntilFailure>
+    </BehaviorTree></root>)", timeoutSpec);
+  CHECK(static_cast<bool>(slow));
+  engine.poll();  // 启动:任务进入 RUNNING(KeepRunning 循环)
+  CHECK(slow.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  engine.poll();  // 到期定时器(任务超时)物化 → 终态 FAILED
+  CHECK(slow.waitFor(std::chrono::milliseconds(100)) == TaskState::Failed);
+  CHECK(!slow.failures().empty());
+  CHECK(slow.failures().front().code == "TASK_TIMEOUT");
+}
+
 int main() {
   test_sync_loop_tree_progresses();
   std::cout << "ok  sync loop tree progresses (fallback tick)\n";
@@ -2496,6 +2671,12 @@ int main() {
   std::cout << "ok  reactive side effects (memory=once; reactive reruns + warning)\n";
   test_backlog_batch();
   std::cout << "ok  structured blackboard and LLM deadlines\n";
+  test_blackboard_inheritance();
+  std::cout << "ok  blackboard inheritance (cross-task, params override, cap)\n";
+  test_explain_blackboard_snapshot();
+  std::cout << "ok  explain blackboard snapshot (opt-in, @keys excluded)\n";
+  test_external_loop();
+  std::cout << "ok  external loop (poll-driven jobs and due timers)\n";
   std::cout << "ALL TESTS PASSED\n";
   return 0;
 }

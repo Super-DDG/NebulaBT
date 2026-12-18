@@ -268,6 +268,7 @@ nebula doc      <tree.xml>                 # 树 -> mermaid 流程图(M3)
 | **M6 ✅** | **确定性内核**:时钟注入(VirtualClock,advanceTime 两相推进)✅;故障注入 kit(testkit::flaky)✅;恢复性质测试 harness(200 轮随机交错)✅;`nebula replay` CLI ✅;journal/explain CLI 帧格式自适应 ✅ | 重试/超时/watchdog 虚拟时间零等待;性质测试断言已记录检查点副作用绝不再执行;replay 预演与引擎恢复语义一致 |
 | **M7 ✅** | **可观测与便携**:Groot2 实时可视化 ✅;运行中 explain(调度线程快照)✅;树嵌入二进制(nebulabt_embed_trees)✅;失败自动富化 ✅;尺寸基准 ~1.26 MB text | RUNNING 中 explain 有并发测试;嵌入树提交等同文件提交;groot2 端口占用不炸 |
 | **M8 ✅** | **Agent 骨架**:LLMDecision 节点(能力接口注入,分支即 schema)✅;失败码登记表(Engine/pack 声明,undeclared_code 标记)✅;game_npc 场景 E(LLM 提议,守护裁决)✅;validate --json 护栏闭环 ✅ | 幻觉分支拦截有测试;未登记失败码可筛;守护否决 LLM 决策可跑可断言 |
+| **M9 ✅** | **宿主与状态可及性**(kitto-cat 集成反馈):跨任务黑板继承(inherit_blackboard_from + 终态快照保留)✅;explain 黑板快照(按键列出,RUNNING 中调度线程采集)✅;用户定时器接入虚拟时钟(NebulaCtx::scheduleTimer)✅;外部循环驱动(setExternalLoop + poll,Qt 零依赖桥)✅ | 继承覆盖/淘汰/未知来源拒绝有测试;explain(true) 排除框架键有测试;虚拟时钟用户定时器零真实等待;poll 驱动作业与到期定时器;兜底 tick(1.5.0)修复树内同步循环停摆 |
 
 ## 6. 已知限制
 

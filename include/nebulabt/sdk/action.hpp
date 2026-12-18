@@ -84,6 +84,17 @@ public:
   /// Stable key for an opted-in operation. Pass it to the device on start and recovery.
   const std::string& operationKey() const { return operation_key_; }
 
+  /// Schedule a node-level timer on the engine scheduler (M9): fires `job`
+  /// after `delay` on the scheduler thread. Virtual-clock aware — in virtual
+  /// clock mode the timer fires on Engine::advanceTime, so tests can compress
+  /// user-async waits (QTimer-like polling, heartbeat deadlines, ...) to zero
+  /// real time. Return false = rejected (capacity / engine shutting down).
+  /// Contract: one outstanding timer per activation; a second call cancels
+  /// the previous one. Cancelled automatically on done/halt.
+  bool scheduleTimer(std::chrono::milliseconds delay, std::function<void()> job) {
+    return scheduleTimer_ ? scheduleTimer_(delay, std::move(job)) : false;
+  }
+
   const std::string& taskId() const { return task_id_; }
   const std::string& taskType() const { return task_type_; }
 
