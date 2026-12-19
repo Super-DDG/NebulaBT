@@ -8,3 +8,5 @@ compile_commands.json
 .cache/
 build*
 Testing/
+# 私有文档(内部战略/路线,不入库)
+docs/private/
