@@ -612,6 +612,10 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     size_t inheritedKeys = 0;
     const auto inheritError = core_->mergeInheritedBlackboard(spec, &inheritedKeys);
     if (!inheritError.empty()) return TaskHandle(inheritError);
+    // 继承键与 params 同受 L1 校验(未声明/类型不符同样拒绝):
+    // validateTask 在合并前已跑过,对合并后的 params 需补跑
+    const auto l1 = validateSlotsAgainstSchema(defs, spec.params);
+    if (!l1.empty()) return TaskHandle(l1.front());
     inheritedInfo = std::make_pair(spec.inherit_blackboard_from, inheritedKeys);
   }
   detail::injectSlots(*tree, spec, defs);

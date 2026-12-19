@@ -34,7 +34,7 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
     const std::string& key = it.key();
     const auto& def = it.value();
     if (!def.is_object() || !def.contains("type") || !def["type"].is_string()) {
-      errors.push_back("schema slot '" + key + "': missing string 'type'");
+      errors.push_back("schema param '" + key + "': missing string 'type'");
       continue;
     }
     SlotDef sd;
@@ -43,7 +43,7 @@ std::map<std::string, SlotDef> parseSlotSchema(const nlohmann::json& schema,
     if (sd.type != "string" && sd.type != "int" && sd.type != "double" &&
         sd.type != "bool" && sd.type != "string_array" &&
         sd.type != "json" && sd.type != "json_array") {
-      errors.push_back("schema slot '" + key + "': unknown type '" + sd.type +
+      errors.push_back("schema param '" + key + "': unknown type '" + sd.type +
                        "' (string|int|double|bool|string_array|json|json_array)");
       continue;
     }

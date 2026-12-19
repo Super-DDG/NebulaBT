@@ -141,7 +141,9 @@ public:
   /// 自己的事件循环里周期调用 poll() 推进——全部调度作业与定时器回调
   /// 改在宿主线程串行执行,业务回调控派发回宿主线程,免去每个异步动作
   /// 手写 QMetaObject::invokeMethod 封送。建议在任何 submit 之前调用。
-  /// 单向开关(本版本不支持交还线程)。
+  /// 单向开关:enable=false 显式拒绝(销毁引擎重建)。手动模式绑定首个
+  /// 执行线程:poll/advanceTime/析构都应在同一线程(宿主主线程)进行,
+  /// 其他线程的 poll 被拒绝并告警
   void setExternalLoop(bool enable = true);
 
   /// 处理一轮待决作业与到期定时器(非阻塞;仅 setExternalLoop 后有效,

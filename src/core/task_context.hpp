@@ -94,6 +94,8 @@ struct TaskContext {
   Scheduler::TimerId compensation_timer = 0;
   Scheduler::TimerId compensation_poll_timer = 0;
   std::vector<std::pair<CompensableNode*, std::string>> compensations;
+  // 信号等待登记(WaitForSignal):仅调度线程读写(tick/halt 路径);
+  // armFallbackTick 与 dispatchSignals 的无锁读依赖这一不变式
   std::map<const BT::TreeNode*, std::string> signal_waits;
   std::map<std::string, OperationRecord> operations;
   bool submitted = false;  // Scheduler thread only.

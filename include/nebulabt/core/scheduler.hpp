@@ -111,6 +111,10 @@ private:
 
   std::shared_ptr<VirtualClock> vclock_;  // 非空 = 虚拟时钟模式
   bool manual_ = false;                   // 外部循环驱动(M9):无自带线程
+  // 手动模式唯一执行者线程(首个 poll/advance 绑定;其他线程拒绝执行,
+  // 防止析构排空与宿主 poll 并发跑作业破坏串行 tick 模型)。mu_ 保护
+  std::thread::id manual_exec_tid_{};
+  std::atomic<bool> exec_refused_warned_{false};  // 拒绝告警只发一次
   std::thread thread_;
   std::mutex mu_;
   std::condition_variable cv_;

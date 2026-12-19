@@ -157,18 +157,23 @@ bool Scheduler::idleLocked() const {
 
 bool Scheduler::advanceVirtualTime(uint64_t ms) {
   std::unique_lock<std::mutex> lk(mu_);
-  if (!vclock_ || std::this_thread::get_id() == loop_tid_) return false;
+  if (!vclock_) return false;
+  if (!manual_ && std::this_thread::get_id() == loop_tid_) return false;
+  if (manual_) {
+    // 无自带线程:不能等 idle(唯一执行者就是调用线程自身)。两相推进
+    // 就地完成——先排空推进前积压作业,再推进虚拟时间并物化到期定时器
+    if (stopped_ || draining_) return false;
+    runReady(lk);
+    vclock_->advance(ms);
+    cv_.notify_all();
+    runReady(lk);
+    return !stopped_ && !draining_;
+  }
   const auto ready = [&] { return stopped_ || draining_ || idleLocked(); };
   cv_.wait(lk, ready);
   if (stopped_ || draining_) return false;
   vclock_->advance(ms);
   cv_.notify_all();
-  if (manual_) {
-    // 无自带线程:物化的到期作业在调用线程内就地执行完(两相推进
-    // 语义不变——advance 返回后引擎状态确定)
-    runReady(lk);
-    return !stopped_ && !draining_;
-  }
   cv_.wait(lk, ready);
   return !stopped_ && !draining_;
 }
@@ -196,6 +201,16 @@ void Scheduler::drainAndStop() {
 }
 
 void Scheduler::setManualMode(bool enable) {
+  if (!enable) {
+    // 单向开关:交还线程模式不做(清空队列/重启线程的语义有歧义);
+    // 显式拒绝而不是静默吞掉
+    if (manual_) {
+      std::fprintf(stderr,
+                   "[nebulabt] setManualMode(false) ignored: manual mode is a "
+                   "one-way switch; destroy this Engine and create a new one\n");
+    }
+    return;
+  }
   std::thread worker;
   {
     std::lock_guard<std::mutex> lk(mu_);
@@ -229,6 +244,21 @@ size_t Scheduler::poll() {
 }
 
 size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
+  // 手动模式单执行者绑定:首个进入的线程(宿主事件循环线程)成为唯一
+  // 执行者,其他线程(如析构线程与 poll 并发)拒绝执行——否则两个线程
+  // 同时跑作业,破坏引擎依赖的串行 tick 模型
+  if (manual_) {
+    if (manual_exec_tid_ == std::thread::id{}) {
+      manual_exec_tid_ = std::this_thread::get_id();
+    } else if (manual_exec_tid_ != std::this_thread::get_id()) {
+      if (!exec_refused_warned_.exchange(true)) {
+        std::fprintf(stderr,
+                     "[nebulabt] Scheduler poll/advance from a second thread "
+                     "refused: manual mode is bound to the first polling thread\n");
+      }
+      return 0;
+    }
+  }
   size_t executed = 0;
   bool lastWasTimer = false;
   while (true) {

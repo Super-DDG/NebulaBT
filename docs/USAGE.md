@@ -1040,7 +1040,11 @@ QObject::connect(timer, &QTimer::timeout, [&engine] { engine.poll(); });
 timer->start(10);           // 10ms 粒度足够(兜底 tick 默认 50ms)
 ```
 
-- `poll()` 返回本轮执行的作业数;必须固定在同一线程轮询(Qt 即主线程)
-- 与虚拟时钟组合:`advanceTime` 在调用线程内就地物化到期作业(测试零等待)
+- `poll()` 返回本轮执行的作业数;必须固定在同一线程轮询(Qt 即主线程)。
+  首个 poll 线程被绑定为唯一执行者,其他线程(含析构线程)的 poll/advance
+  被拒绝并告警——**Engine 的析构也应在该线程进行**
+- 与虚拟时钟组合:`advanceTime` 在调用线程内两相推进(先排空积压作业,
+  再物化到期定时器并级联执行完)——`submit` 后直接 `advanceTime` 是受支持
+  的用法,不会等待不存在的执行者
 - `NebulaCtx::scheduleTimer(delay, job)` 用户定时器同样经此驱动;虚拟时钟
   模式下随 `advanceTime` 推进,异步节点的等待在测试中零真实等待

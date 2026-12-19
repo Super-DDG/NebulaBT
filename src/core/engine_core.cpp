@@ -279,18 +279,18 @@ void EngineCore::armFallbackTick(const std::shared_ptr<TaskContext>& ctx) {
   const uint64_t period = fallback_tick_ms.load();
   if (period == 0) return;
   if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
-  // 信号等待(WaitForSignal)是待决事件:publishSignal 唤醒,不需要兜底
-  if (!ctx->signal_waits.empty()) return;
   if (ctx->fallback_armed.exchange(true)) return;
-  // native_polling 树含 BT.CPP 内置定时节点(Delay/Sleep/Timeout 等),
-  // 其内部定时器对本引擎不可见——兜底 tick 仍然要排(循环重入需要它),
-  // 但"无待决事件"的判断对这类树不成立,不告警(否则误报)
-  const bool silent = ctx->native_polling;
+  // 兜底始终武装:混合树(如 Parallel[WaitForSignal, 同步循环])除信号
+  // 等待外还有需要推进的 RUNNING 分支,全局短路会让它们静默停摆。
+  // 告警仅在"树确实无任何待决事件"时发:
+  // - native_polling 树含 BT.CPP 内置定时节点(Delay/Sleep/Timeout),
+  //   其内部定时器对本引擎不可见
+  // - 信号等待中的树由 publishSignal 唤醒,兜底 tick 只是无害重入
+  const bool silent = ctx->native_polling || !ctx->signal_waits.empty();
   if (!scheduler.callLater(std::chrono::milliseconds(period), [this, ctx, silent, period] {
         ctx->fallback_armed.store(false);
         if (shutting_down || ctx->finished.load() || !ctx->runnable.load()) return;
         if (ctx->pending_async.load() != 0 || ctx->pending_wakes.load() != 0) return;
-        if (!ctx->signal_waits.empty()) return;
         if (ctx->state.load() != TaskState::Running) return;
         if (!silent && !ctx->fallback_warned.exchange(true)) {
           logf(LogLevel::Warn,
@@ -354,7 +354,9 @@ std::string EngineCore::mergeInheritedBlackboard(TaskSpec& spec,
     size_t merged = 0;
     if (entry.second.is_object()) {
       for (auto it = entry.second.begin(); it != entry.second.end(); ++it) {
-        if (!spec.params.contains(it.key())) {
+        // null = 快照时类型不可导出(anyToJson 兜底),并入会以 dump 的
+        // 字符串 "null" 落黑板——跳过,explain 的 null 语义不受影响
+        if (!spec.params.contains(it.key()) && !it.value().is_null()) {
           spec.params[it.key()] = it.value();
           ++merged;
         }

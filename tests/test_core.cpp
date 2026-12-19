@@ -2407,8 +2407,8 @@ static void test_fallback_tick_warning() {
 }
 
 static void test_signal_wait_no_fallback_warning() {
-  // WaitForSignal 是待决事件:等待期不得误发"无待决事件"告警,
-  // 也不得被兜底 tick 轮询(只在 publish 时唤醒一次)
+  // 信号等待中的树不误发"无待决事件"告警(等待由 publishSignal 驱动,
+  // 兜底重入无害但不告警);等待未被满足前,等待点之后的节点不得推进
   SyncTick::runs = 0;
   Engine engine;
   std::mutex log_mu;
@@ -2588,6 +2588,25 @@ static void test_external_loop() {
   CHECK(slow.failures().front().code == "TASK_TIMEOUT");
 }
 
+static void test_external_loop_virtual_clock() {
+  // 虚拟时钟 + 外部循环组合:submit → advanceTime 不得死锁(审核回归),
+  // 到期作业在调用线程内就地执行(两相推进)
+  auto clock = std::make_shared<VirtualClock>();
+  Engine engine(clock);
+  engine.setExternalLoop();
+  engine.registerAction("Ok", std::make_shared<Ok>());
+  TaskSpec spec;
+  spec.timeout_ms = 3000;
+  auto task = engine.submitFromText(
+      "<root BTCPP_format=\"v4\"><BehaviorTree ID=\"t\"><Ok/></BehaviorTree></root>",
+      spec);
+  CHECK(static_cast<bool>(task));
+  engine.advanceTime(1000);  // 阶段一排空提交作业 → 任务完成
+  CHECK(task.state() == TaskState::Succeeded);
+  engine.advanceTime(3000);  // 超时定时器到期,任务已终态,无副作用
+  CHECK(task.state() == TaskState::Succeeded);
+}
+
 int main() {
   test_sync_loop_tree_progresses();
   std::cout << "ok  sync loop tree progresses (fallback tick)\n";
@@ -2677,6 +2696,8 @@ int main() {
   std::cout << "ok  explain blackboard snapshot (opt-in, @keys excluded)\n";
   test_external_loop();
   std::cout << "ok  external loop (poll-driven jobs and due timers)\n";
+  test_external_loop_virtual_clock();
+  std::cout << "ok  external loop + virtual clock (submit->advanceTime)\n";
   std::cout << "ALL TESTS PASSED\n";
   return 0;
 }
