@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.6.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.7.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -34,7 +34,17 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 # BehaviorTree.CPP: system package first, then local source, then git fetch.
 set(NEBULABT_BT_CPP_SOURCE_DIR "" CACHE PATH
-    "Local BehaviorTree.CPP source directory (skips find_package and git fetch)")
+    "Local BehaviorTree.CPP source directory (skips vendored source and git fetch)")
+
+# 默认使用随库发布的 vendored 源码(third_party/BehaviorTree.CPP):
+# 使用方零网络依赖,且 BT.CPP 版本与 NebulaBT 验证过的组合钉死。
+# NEBULABT_BT_CPP_SOURCE_DIR 显式覆盖 > vendored > 系统安装 > git tag
+option(NEBULABT_BT_CPP_VENDOR
+    "Build the vendored BehaviorTree.CPP shipped in third_party (default ON; OFF = prefer find_package)" ON)
+if(NOT NEBULABT_BT_CPP_SOURCE_DIR AND NEBULABT_BT_CPP_VENDOR AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/BehaviorTree.CPP/CMakeLists.txt")
+  set(NEBULABT_BT_CPP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/BehaviorTree.CPP")
+endif()
 
 if(NOT NEBULABT_BT_CPP_SOURCE_DIR)
   find_package(behaviortree_cpp QUIET CONFIG)
@@ -57,8 +67,8 @@ if(NEBULABT_BT_CPP_SOURCE_DIR OR NOT behaviortree_cpp_FOUND)
   else()
     FetchContent_Declare(behaviortree_cpp
       GIT_REPOSITORY https://github.com/BehaviorTree/BehaviorTree.CPP.git
-      # 注意:BT.CPP 的 tag 不带 v 前缀(tag 4.9.0,不是 v4.9.0)
-      GIT_TAG 4.9.0)
+      # 注意:BT.CPP 的 tag 不带 v 前缀(tag 4.11.0,不是 v4.11.0)
+      GIT_TAG 4.11.0)
   endif()
   FetchContent_MakeAvailable(behaviortree_cpp)
   set(NEBULABT_BT_FROM_SOURCE ON)

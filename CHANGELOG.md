@@ -3,6 +3,23 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.7.0] - 2026-12-19
+
+### 新增
+
+- **BehaviorTree.CPP 源码随库发布(vendored)**:4.11.0 完整源码入
+  `third_party/BehaviorTree.CPP`(未修改,MIT),构建默认零网络依赖;
+  BT.CPP 版本与 NebulaBT 验证过的组合钉死。
+- 版本解析顺序:`NEBULABT_BT_CPP_SOURCE_DIR` 显式覆盖 > vendored(默认,
+  `NEBULABT_BT_CPP_VENDOR=OFF` 关闭)> 系统安装 > git tag(兜底 tag 同步
+  升至 4.11.0)。
+- 安装导出与 `tests/install_consumer` 消费测试在 vendored 路径下验证通过。
+
+### 变更
+
+- BT.CPP 4.9 → 4.11.0:全量 15 项 CTest 在 vendored 构建下通过;
+  公共 API 无变化。
+
 ## [1.6.0] - 2026-12-19
 
 ### 新增(M9,来自 kitto-cat 集成愿望清单)

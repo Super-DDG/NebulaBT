@@ -52,7 +52,8 @@
 
 - C++17 编译器(GCC ≥ 9 / Clang ≥ 8;**仅 Linux/POSIX**,Windows 暂不支持)
 - CMake ≥ 3.16
-- BehaviorTree.CPP 4.9(自动 FetchContent,或系统已装则直接使用)
+- BehaviorTree.CPP 4.11(**随库 vendored** 于 `third_party/BehaviorTree.CPP`,构建零网络;
+  `-DNEBULABT_BT_CPP_VENDOR=OFF` 或 `-DNEBULABT_BT_CPP_SOURCE_DIR=<路径>` 可改用系统安装/指定源码)
 - (可选)yaml-cpp 0.7+,启用 `NEBULABT_WITH_YAML` 时需要
 
 ### 集成到你的项目
@@ -747,7 +748,7 @@ engine.advanceTime(1000);              // 重试即刻到期,测试不真睡
 </Sequence>
 ```
 
-### BT.CPP 4.9 内置(常用子集)
+### BT.CPP 4.11 内置(常用子集)
 
 | 类别 | 节点 |
 |---|---|

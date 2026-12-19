@@ -59,7 +59,8 @@ cmake --build build -j
 ./build/examples/hello_tree/hello_tree
 ```
 
-C++17。精简构建可关闭 Groot2 和 YAML，只依赖 BehaviorTree.CPP。**平台为 Linux / POSIX**
+C++17。精简构建可关闭 Groot2 和 YAML。BehaviorTree.CPP 4.11 已 vendored 于
+`third_party/`，构建零网络；`-DNEBULABT_BT_CPP_VENDOR=OFF` 可改用系统安装版本。**平台为 Linux / POSIX**
 (journal fsync 与时间处理使用 POSIX 接口,Windows 暂不支持)。
 
 完整使用文档(节点/树/schema/恢复/树包/测试/线程模型/Agent):
@@ -91,7 +92,7 @@ CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKIL
 
 ## 致谢
 
-基于 Davide Faconti 的 [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP)
+基于 Davide Faconti 的 [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP)(未修改源码,vendored 于 `third_party/`,MIT)
 构建——NebulaBT 不修改它,没有它就没有 NebulaBT。
 
 ## 许可

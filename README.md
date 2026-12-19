@@ -124,7 +124,9 @@ cmake --build build -j
 ./build/examples/hello_tree/hello_tree
 ```
 
-C++17, no other runtime dependencies beyond BehaviorTree.CPP.
+C++17, no other runtime dependencies. BehaviorTree.CPP 4.11 is vendored in
+`third_party/` — building needs no network; `-DNEBULABT_BT_CPP_VENDOR=OFF`
+or `-DNEBULABT_BT_CPP_SOURCE_DIR=<path>` switches to a system/local BT.CPP instead.
 **Platforms: Linux / POSIX** (journal fsync and time handling use POSIX
 APIs; Windows is not supported).
 
@@ -220,7 +222,8 @@ single-process only (journal design leaves the door open).
 ## Credits
 
 Built on top of [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP)
-by Davide Faconti — NebulaBT does not modify it and would not exist without it.
+by Davide Faconti — vendored unmodified in `third_party/` (MIT, see its LICENSE);
+NebulaBT does not modify it and would not exist without it.
 
 ## License
 
