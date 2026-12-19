@@ -44,11 +44,14 @@ private:
   Scheduler::TimerId scheduleDelay(const std::string& task_id,
                                    std::chrono::milliseconds delay,
                                    Scheduler::Job job);
+  /// 子节点失败后回填 FailureRecord.attempt(M11)
+  void annotateChildFailure(int attempt_no);
 
   Scheduler* scheduler_;
   WakeFn wake_;
   detail::EngineCore* core_ = nullptr;
   int attempts_left_ = 0;
+  int attempts_total_ = 0;
   uint64_t budget_start_ = 0;
   uint64_t timer_ = 0;
   std::shared_ptr<bool> waiting_;

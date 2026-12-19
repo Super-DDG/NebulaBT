@@ -67,6 +67,17 @@ size_t FailureLog::size() const {
   return records_.size();
 }
 
+void FailureLog::annotateLastForNode(const std::string& node, int attempt) {
+  if (attempt <= 0) return;
+  std::lock_guard<std::mutex> lk(mu_);
+  for (auto it = records_.rbegin(); it != records_.rend(); ++it) {
+    if (it->node == node && it->attempt < attempt) {
+      it->attempt = attempt;
+      return;
+    }
+  }
+}
+
 std::string nowTimestamp() {
   using namespace std::chrono;
   const auto now = system_clock::now();

@@ -37,8 +37,7 @@ CheckpointSnapshot CheckpointNode::captureSnapshot() const {
     return snapshot;
   }
   static const std::set<std::string> kFrameworkKeys = {"task_id", "task_type"};
-  for (const auto keyView : bb->getKeys()) {
-    const std::string key(keyView);
+  for (const auto& key : bb->getKeyNames()) {
     if (kFrameworkKeys.count(key)) {
       continue;
     }

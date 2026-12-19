@@ -51,6 +51,10 @@ public:
   std::vector<FailureRecord> snapshot() const;
   bool empty() const;
   size_t size() const;
+  /// 策略层回填尝试序号(M11):从尾部找该节点最近一条 attempt < attempt
+  /// 的记录并标注——RetryWithDelay 在子节点失败后调用,定位到的正是
+  /// 刚产生的那条;没有匹配(如失败来自非直接子节点)则 no-op
+  void annotateLastForNode(const std::string& node, int attempt);
 
 private:
   mutable std::mutex mu_;

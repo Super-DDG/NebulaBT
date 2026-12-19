@@ -47,7 +47,7 @@ jobs:
       # robot_delivery 示例的 loadPack 测试覆盖(加载即校验全部树)。
 
   # 消毒器(测试加固)。TSan 因 GCC 11/12 对 timed cv 建模不全误报,
-  # 暂不入门禁(见 docs/DESIGN.md 已知限制),升级运行时后补
+  # 不入 GCC 门禁;并发门禁由下方 clang-15 的 thread-sanitizer job 承担
   sanitizer:
     runs-on: ubuntu-22.04
     strategy:
@@ -65,6 +65,34 @@ jobs:
       - name: Configure (${{ matrix.sanitize }})
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
                   -DNEBULABT_SANITIZE=${{ matrix.sanitize }}
+
+      - name: Build
+        run: cmake --build build -j$(nproc)
+
+      - name: Test
+        run: cd build && ctest --output-on-failure
+        env:
+          # 泄漏门禁(M11):LSan 默认随 ASan 启用,显式声明为门禁语义——
+          # 任何直接泄漏(含本仓库代码)非零退出即失败
+          ASAN_OPTIONS: detect_leaks=1
+
+  # 并发门禁(M11):TSan 经 clang(libstdc++ 的 GCC timed-cv 误报不影响
+  # clang 运行时)。runner 预装 clang-15,无需额外安装
+  thread-sanitizer:
+    runs-on: ubuntu-22.04
+    env:
+      CC: clang-15
+      CXX: clang++-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libzmq3-dev libtinyxml2-dev cmake
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DNEBULABT_SANITIZE=thread
 
       - name: Build
         run: cmake --build build -j$(nproc)

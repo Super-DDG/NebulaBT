@@ -102,8 +102,7 @@ nlohmann::json snapshotTreeBlackboard(BT::Tree& tree) {
   if (!root) {
     return bb;
   }
-  for (const auto key_view : root->getKeys()) {
-    const std::string key(key_view);
+  for (const auto& key : root->getKeyNames()) {
     // 框架键不对外:任务身份(injectSlots 以普通键注入 task_id/task_type)
     // 与 @ 内部键。绝不能进快照/快照继承——否则下个任务的 task_id 被
     // 覆盖成来源任务的身份

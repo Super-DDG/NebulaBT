@@ -24,6 +24,20 @@ Scheduler::TimerId RetryWithDelayNode::scheduleDelay(const std::string& task_id,
   return scheduler_->schedule({delay, std::move(job)});
 }
 
+// M11:子节点失败后回填 FailureRecord.attempt(第几次尝试)。
+// 记录由子节点(BridgeNode)刚写入,按实例名从尾部定位;失败来自更深层
+// 节点或非 Nebula 节点时找不到匹配,静默跳过(记录粒度到直接子节点)
+void RetryWithDelayNode::annotateChildFailure(int attempt_no) {
+  if (!core_ || attempt_no <= 0) return;
+  const auto task_id = taskIdFromBlackboard();
+  if (task_id.empty()) return;
+  if (const auto ctx = core_->findTask(task_id)) {
+    if (ctx->failures) {
+      ctx->failures->annotateLastForNode(child()->name(), attempt_no);
+    }
+  }
+}
+
 BT::PortsList RetryWithDelayNode::providedPorts() {
   return {
     BT::InputPort<int>("attempts", 1,
@@ -45,6 +59,7 @@ std::string RetryWithDelayNode::taskIdFromBlackboard() const {
 BT::NodeStatus RetryWithDelayNode::tick() {
   if (status() == BT::NodeStatus::IDLE) {
     attempts_left_ = getInput<int>("attempts").value_or(1);
+    attempts_total_ = attempts_left_;
     budget_start_ = scheduler_->nowMs();
   }
 
@@ -67,8 +82,10 @@ BT::NodeStatus RetryWithDelayNode::tick() {
   const auto used = scheduler_->nowMs() - budget_start_;
   if (--attempts_left_ <= 0 ||
       (budgetMs > 0 && used >= static_cast<uint64_t>(budgetMs))) {
+    annotateChildFailure(attempts_total_ - attempts_left_);
     return BT::NodeStatus::FAILURE;
   }
+  annotateChildFailure(attempts_total_ - attempts_left_);
 
   auto delay = std::max(0, getInput<int>("delay_ms").value_or(0));
   if (budgetMs > 0) delay = std::min(delay, budgetMs - static_cast<int>(used));

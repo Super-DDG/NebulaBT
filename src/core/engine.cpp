@@ -368,6 +368,7 @@ void Engine::loadPack(const std::string& manifestDir) {
     const auto defs = parseSlotSchema(task.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
     detail::validateYieldPoints(*tree, errors);
+    detail::validateCompensableNesting(*tree, errors);
     if (!errors.empty()) {
       std::string joined;
       for (const auto& e : errors) joined += "\n  - " + e;
@@ -483,6 +484,7 @@ std::string Engine::checkRecoveryPack(const nlohmann::json& journal) const {
     const auto defs = parseSlotSchema(spec.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
     detail::validateYieldPoints(*tree, errors);
+    detail::validateCompensableNesting(*tree, errors);
     return errors.empty() ? std::string() : errors.front();
   } catch (const std::exception& error) {
     return error.what();
@@ -514,6 +516,7 @@ std::vector<std::string> Engine::validateTask(BT::Tree& tree,
   if (!detail::validateYieldPoints(tree, errors) && spec.preemptible) {
     errors.emplace_back("a preemptible task requires at least one YieldPoint");
   }
+  detail::validateCompensableNesting(tree, errors);
   // 加载期警告(不阻断):副作用装饰器位于 reactive 父层下会被 halt
   // 复位并重跑(BT reactive 语义),副作用随之重复
   for (const auto& w : detail::warnSideEffectsUnderReactive(tree)) {
@@ -540,6 +543,7 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
   const auto defs = parseSlotSchema(schema, errors);
   detail::validateTreeKeys(*tree, defs, errors);
   detail::validateYieldPoints(*tree, errors);
+    detail::validateCompensableNesting(*tree, errors);
   return errors;
 }
 

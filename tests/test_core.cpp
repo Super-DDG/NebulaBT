@@ -2607,6 +2607,91 @@ static void test_external_loop_virtual_clock() {
   CHECK(task.state() == TaskState::Succeeded);
 }
 
+// ---------------------------------------------------------------------------
+// M11:嵌套补偿加载期错误 / Script 键 L2 / attempt 自动填充
+// ---------------------------------------------------------------------------
+
+static void test_nested_compensation_rejected() {
+  Engine engine;
+  engine.registerAction("Ok", std::make_shared<Ok>());
+  static const char* kXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="t">
+  <BehaviorTree ID="t">
+    <Compensable id="outer">
+      <Ok/>
+      <Compensable id="inner">
+        <Ok/>
+        <Ok/>
+      </Compensable>
+    </Compensable>
+  </BehaviorTree>
+</root>)";
+  // 运行期静默陷阱(弹栈后入栈、条目无人消费)→ 加载期直接报错
+  auto task = engine.submitFromText(kXml, {});
+  CHECK(task.empty());
+  CHECK(task.error().find("nested") != std::string::npos);
+}
+
+static void test_script_keys_in_l2() {
+  Engine engine;
+  engine.registerAction("Ok", std::make_shared<Ok>());
+  static const char* kXml = R"(
+<root BTCPP_format="v4" main_tree_to_execute="t">
+  <BehaviorTree ID="t">
+    <Sequence>
+      <ScriptCondition code="n > 0"/>
+      <Ok/>
+    </Sequence>
+  </BehaviorTree>
+</root>)";
+  nlohmann::json schema = {
+      { "slots", { { "n", { { "type", "int" }, { "required", true } } } } } };
+
+  // 读已声明键:通过
+  TaskSpec good;
+  good.schema = schema;
+  good.params["n"] = 1;
+  CHECK(!engine.submitFromText(kXml, good).empty());
+
+  // 读未声明键:Script 代码串同样受 L2 拦截(此前只查端口引用)
+  nlohmann::json badSchema = {
+      { "slots", { { "n", { { "type", "int" }, { "required", true } } } } } };
+  static const char* kBadXml = kXml;
+  TaskSpec bad;
+  bad.schema = badSchema;
+  bad.params["n"] = 1;
+  auto rejected = engine.submitFromText(
+      R"(
+<root BTCPP_format="v4" main_tree_to_execute="t">
+  <BehaviorTree ID="t">
+    <Sequence>
+      <ScriptCondition code="undeclared_key > 0"/>
+      <Ok/>
+    </Sequence>
+  </BehaviorTree>
+</root>)", bad);
+  CHECK(rejected.empty());
+  CHECK(rejected.error().find("undeclared_key") != std::string::npos);
+}
+
+static void test_retry_attempt_annotation() {
+  Engine engine;
+  engine.registerAction("Failer", std::make_shared<Failer>());
+  auto task = engine.submitFromText(R"(
+    <root BTCPP_format="v4"><BehaviorTree ID="t">
+      <RetryWithDelay attempts="3" delay_ms="10">
+        <Failer/>
+      </RetryWithDelay>
+    </BehaviorTree></root>)");
+  CHECK(static_cast<bool>(task));
+  CHECK(task.wait() == TaskState::Failed);
+  const auto failures = task.failures();
+  CHECK(failures.size() == 3);
+  CHECK(failures[0].attempt == 1);
+  CHECK(failures[1].attempt == 2);
+  CHECK(failures[2].attempt == 3);
+}
+
 int main() {
   test_sync_loop_tree_progresses();
   std::cout << "ok  sync loop tree progresses (fallback tick)\n";
@@ -2698,6 +2783,12 @@ int main() {
   std::cout << "ok  external loop (poll-driven jobs and due timers)\n";
   test_external_loop_virtual_clock();
   std::cout << "ok  external loop + virtual clock (submit->advanceTime)\n";
+  test_nested_compensation_rejected();
+  std::cout << "ok  nested compensation rejected at load time\n";
+  test_script_keys_in_l2();
+  std::cout << "ok  script code keys covered by L2\n";
+  test_retry_attempt_annotation();
+  std::cout << "ok  FailureRecord.attempt auto-filled by RetryWithDelay\n";
   std::cout << "ALL TESTS PASSED\n";
   return 0;
 }

@@ -35,6 +35,11 @@ std::vector<std::string> warnSideEffectsUnderReactive(const BT::Tree& tree);
 /// Returns whether the tree contains a YieldPoint and rejects unsafe placement.
 bool validateYieldPoints(const BT::Tree& tree, std::vector<std::string>& errors);
 
+/// 嵌套补偿检查(M11):补偿子树内的 Compensable 是运行期静默陷阱
+/// (弹栈后入栈、条目无人消费)——加载期直接报错
+void validateCompensableNesting(const BT::Tree& tree,
+                                std::vector<std::string>& errors);
+
 
 } // namespace detail
 } // namespace nebulabt

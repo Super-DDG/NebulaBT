@@ -3,6 +3,33 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.8.0] - 2026-12-20
+
+### 变更(行为收紧)
+
+- **嵌套补偿改为加载期错误**:Compensable 的补偿子树内再嵌 Compensable 此前是
+  运行期静默陷阱(补偿在弹栈后入栈、条目无人消费),现在 `validateTask`/`nebula
+  validate` 直接拒绝。
+- **Script 代码串纳入 L2 校验**:`Script`/`ScriptCondition` 的 code 里读取的
+  标识符按黑板键处理,与端口引用同规则(schema 声明或树内写出)。赋值目标是
+  脚本写入;字符串字面量内容不参与提取。提供 schema 的存量树若在 Script 里读
+  未声明键,加载期开始报错。
+
+### 新增
+
+- **`FailureRecord.attempt` 自动填充**:RetryWithDelay 每次子节点失败后回填
+  第几次尝试(记录粒度到直接子节点)。
+- **并发门禁**:CI 新增 clang-15 TSan job(`NEBULABT_SANITIZE=thread` 全量
+  ctest)——GCC 11/12 libtsan 的 timed-cv 误报不影响 clang;ASan job 显式声明
+  `detect_leaks=1` 泄漏门禁语义。
+- USAGE.md 新增 "BT.CPP 4.9 → 4.11 行为收紧" 存量树迁移检查单。
+
+### 变更
+
+- vendored BT.CPP 瘦身 4.8M → 2.8M(移除上游 tests/fuzzing/examples/tools/
+  docs 与打包杂物;构建路径不受影响,全新构建 15/15 全绿验证)。
+- `Blackboard::getKeys()`(上游已弃用)迁移至 `getKeyNames()`。
+
 ## [1.7.0] - 2026-12-19
 
 ### 新增

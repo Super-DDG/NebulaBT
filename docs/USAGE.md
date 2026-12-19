@@ -56,6 +56,31 @@
   `-DNEBULABT_BT_CPP_VENDOR=OFF` 或 `-DNEBULABT_BT_CPP_SOURCE_DIR=<路径>` 可改用系统安装/指定源码)
 - (可选)yaml-cpp 0.7+,启用 `NEBULABT_WITH_YAML` 时需要
 
+### BT.CPP 4.9 → 4.11 行为收紧(存量树迁移检查单)
+
+NebulaBT v1.7.0 起随库发布 BT.CPP 4.11。若你的树在 4.9 下能加载,以下收紧项
+可能让它在 4.11 下**加载期报错或行为变化**——多为"以前静默容错,现在显式报错":
+
+1. **Script 字面量是字符串**:`"1" + "2"` 得 `"12"`(拼接),`"10" < "2"` 按文本比较。
+   做算术/数值比较必须用显式数字(`x = 1; y = 2; x + y`)。复合赋值/一元负号/位运算
+   作用在字符串字面量上会直接抛错
+2. **数值转换严格化**:JSON 里的分数/NaN/越界值出现在整数端口(如 int 数组元素、
+   `async_delay`)会抛异常,不再静默截断;double→float 溢出同样抛错
+3. **黑板写入类型规则收紧**:经 SubTree 重映射的写入遵循与本地写入相同的类型规则,
+   不可转换的字符串写入强类型父键现在抛异常(不再存成 string)
+4. **SubTree 字面量默认值的创建期规则**:模型端口带字面量默认值且未显式重映射时,
+   创建树时就把默认值写进 SubTree 黑板——**父黑板里运行时才出现的同名键会被默认值
+   遮蔽**(如 Script 在运行期才写的键)
+5. **保留名扩大**:`Finally` 成为内置节点 ID;`_onlyIf`/`_onStart` 成为保留属性——
+   自注册同名节点/同属性会报错
+6. **显式节点语法按模型名校验**:`<Action ID="My.Action"/>` 这类带非法字符或保留名
+   (`Root`)的显式 ID,以前能加载,现在抛错
+7. **Reactive 组合校验**:ReactiveSequence 下两个及以上直接子节点为 AsyncSequence/
+   AsyncFallback(其中至少一个 AsyncFallback)时加载失败
+
+自查方法:`nebula validate <tree.xml>`(加载期校验即 BT.CPP 解析,以上问题当场暴露)
++ `nebula doc <tree.xml>`(能出流程图 = 能加载)。
+
 ### 集成到你的项目
 
 方式一:`add_subdirectory` / FetchContent

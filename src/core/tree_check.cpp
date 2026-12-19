@@ -5,6 +5,7 @@
 #include <behaviortree_cpp/control_node.h>
 #include <behaviortree_cpp/decorator_node.h>
 #include <behaviortree_cpp/tree_node.h>
+#include <cctype>
 #include <set>
 
 namespace nebulabt {
@@ -34,6 +35,90 @@ bool parseKeyRef(const std::string& remap, std::string* keyOut) {
   return !keyOut->empty();
 }
 
+// ---- Script 代码串的键引用提取(M11)----
+// BT script(4.x)的变量就是黑板键;赋值目标(=/复合赋值)是脚本写入,
+// 其余非保留字标识符是脚本读取。字符串字面量内容剥离,避免词被误认成键。
+// 两趟扫描:先收集全部赋值目标,再对非目标发引用——脚本内自产自销的
+// 局部变量不会误报"读了未声明键"。
+
+bool isIdentStart(char c) {
+  return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
+}
+bool isIdentChar(char c) {
+  return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+void collectScriptKeyRefs(const std::string& code, const BT::TreeNode* node,
+                          std::vector<KeyRef>& refs) {
+  // 剥离 "..." / '...' 字面量(转义安全)
+  std::string stripped;
+  stripped.reserve(code.size());
+  for (size_t i = 0; i < code.size();) {
+    const char c = code[i];
+    if (c == '"' || c == '\'') {
+      const char quote = c;
+      ++i;
+      while (i < code.size() && code[i] != quote) {
+        if (code[i] == '\\' && i + 1 < code.size()) ++i;
+        ++i;
+      }
+      ++i;
+      continue;
+    }
+    stripped.push_back(c);
+    ++i;
+  }
+
+  struct Tok {
+    std::string text;
+    size_t pos;
+  };
+  std::vector<Tok> toks;
+  for (size_t i = 0; i < stripped.size();) {
+    if (isIdentStart(stripped[i])) {
+      const size_t start = i;
+      while (i < stripped.size() && isIdentChar(stripped[i])) ++i;
+      toks.push_back({stripped.substr(start, i - start), start});
+      continue;
+    }
+    ++i;
+  }
+
+  static const std::set<std::string> kReserved = {"true", "false"};
+
+  // 第一趟:赋值目标
+  std::set<std::string> assigned;
+  for (const auto& tok : toks) {
+    if (kReserved.count(tok.text)) continue;
+    size_t j = tok.pos + tok.text.size();
+    while (j < stripped.size() && (stripped[j] == ' ' || stripped[j] == '\t')) ++j;
+    bool isAssign = false;
+    if (j < stripped.size()) {
+      const char c = stripped[j];
+      if (c == '=') {
+        isAssign = j + 1 >= stripped.size() || stripped[j + 1] != '=';
+      } else if (c == '+' || c == '-' || c == '*' || c == '/' || c == '%' ||
+                 c == '&' || c == '|' || c == '^') {
+        isAssign = j + 1 < stripped.size() && stripped[j + 1] == '=';
+      } else if (c == '<' || c == '>') {
+        isAssign = j + 2 < stripped.size() && stripped[j + 1] == c &&
+                   stripped[j + 2] == '=';
+      }
+    }
+    if (isAssign) assigned.insert(tok.text);
+  }
+
+  // 第二趟:目标 → 写;其他非保留字 → 读
+  for (const auto& tok : toks) {
+    if (kReserved.count(tok.text)) continue;
+    if (assigned.count(tok.text)) {
+      refs.push_back(KeyRef{tok.text, node->name(), "code", true});
+    } else {
+      refs.push_back(KeyRef{tok.text, node->name(), "code", false});
+    }
+  }
+}
+
 void collectKeyRefs(const BT::TreeNode* node, std::vector<KeyRef>& refs) {
   for (const auto& [port, remap] : node->config().input_ports) {
     std::string key;
@@ -45,6 +130,14 @@ void collectKeyRefs(const BT::TreeNode* node, std::vector<KeyRef>& refs) {
     std::string key;
     if (parseKeyRef(remap, &key)) {
       refs.push_back(KeyRef{key, node->name(), port, true});
+    }
+  }
+  // Script/ScriptCondition 代码串的键引用(M11):词法提取,纳入 L2
+  const std::string reg = node->registrationName();
+  if (reg == "Script" || reg == "ScriptCondition") {
+    const auto it = node->config().input_ports.find("code");
+    if (it != node->config().input_ports.end()) {
+      collectScriptKeyRefs(it->second, node, refs);
     }
   }
   if (auto ctrl = dynamic_cast<const BT::ControlNode*>(node)) {
@@ -210,6 +303,48 @@ bool validateYieldPoints(const BT::Tree& tree, std::vector<std::string>& errors)
   bool found = false;
   if (const auto* root = tree.rootNode()) checkYieldPoints(*root, {}, found, errors);
   return found;
+}
+
+// ---- 嵌套补偿(M11):补偿子树内的 Compensable 加载期报错 ----
+// 此前是运行期静默陷阱:嵌套补偿在 runCompensations 弹栈后入栈,
+// 条目无人消费,补偿不会执行
+void checkCompensableNesting(const BT::TreeNode* node, bool inCompensation,
+                             std::vector<std::string>& errors) {
+  const std::string reg = node->registrationName();
+  if (reg == "Compensable") {
+    if (inCompensation) {
+      errors.push_back("Compensable '" + node->name() +
+                       "' is nested inside another Compensable's compensation "
+                       "subtree: compensation entries pushed after the outer "
+                       "pop are never consumed; flatten the compensation or "
+                       "restructure the tree");
+    }
+    if (auto ctrl = dynamic_cast<const BT::ControlNode*>(node)) {
+      const auto& children = ctrl->children();
+      // children[0] = 主工作,children[1] = 补偿子树
+      if (children.size() >= 2) {
+        checkCompensableNesting(children[0], false, errors);
+        checkCompensableNesting(children[1], true, errors);
+      }
+    }
+    return;
+  }
+  if (auto ctrl = dynamic_cast<const BT::ControlNode*>(node)) {
+    for (const BT::TreeNode* child : ctrl->children()) {
+      checkCompensableNesting(child, inCompensation, errors);
+    }
+  } else if (auto dec = dynamic_cast<const BT::DecoratorNode*>(node)) {
+    if (dec->child()) {
+      checkCompensableNesting(dec->child(), inCompensation, errors);
+    }
+  }
+}
+
+void validateCompensableNesting(const BT::Tree& tree,
+                                std::vector<std::string>& errors) {
+  if (tree.rootNode()) {
+    checkCompensableNesting(tree.rootNode(), false, errors);
+  }
 }
 
 } // namespace detail

@@ -275,10 +275,11 @@ nebula doc      <tree.xml>                 # 树 -> mermaid 流程图(M3)
 - **BT.CPP 树创建非并发安全**:factory 内部持有共享 XMLParser,
   同一 Engine 的并发 submit/validate 由 `create_mu` 串行化(压测实证;
   sanitizer 因库未插桩而不可见)。不同 Engine 实例之间无共享,天然并行。
-- **TSan(GCC 11 libtsan)在本工具链不可用作门禁**:对
+- **TSan 门禁(M11 起由 clang-15 承担)**:GCC 11/12 libtsan 对
   `condition_variable::wait_for`(timed)建模不全,mutex + timed cv 的
-  标准库最小复现即产生 double-lock/race 级联误报;框架代码的 TSan
-  报告已逐一溯源为该误报的下游。升级 GCC 12+/clang 后应复测。
+  标准库最小复现即产生 double-lock/race 级联误报——GCC 门禁不可用;
+  CI 以 clang-15 跑 `NEBULABT_SANITIZE=thread` 全量 ctest 作为并发门禁。
+  GCC 侧仍不建议本地开 TSan。
 - ASan 泄漏检测中,BT.CPP/tinyxml2 未插桩库内部分配可能以 indirect
   leak 形态出现;以"直接泄漏是否指向本仓库代码"为准。
 
