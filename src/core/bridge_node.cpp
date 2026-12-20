@@ -29,7 +29,9 @@ void extractFailKeys(NebulaCtx& ctx, nlohmann::json* result) {
 // result(json)中的键按端口类型写回 Output 端口
 void writeResultToOutputs(BT::TreeNode& node, const BT::PortsList& ports,
                           const nlohmann::json& result) {
-  for (const auto& [name, info] : ports) {
+  for (const auto& [port_name, info] : ports) {
+    // 拷贝成普通局部:clang 拒绝 lambda 捕获结构化绑定(GCC 扩展)
+    const std::string name(port_name);
     if (info.direction() == BT::PortDirection::INPUT || !result.contains(name)) {
       continue;
     }
