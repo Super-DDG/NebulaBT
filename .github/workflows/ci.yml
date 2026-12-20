@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/**"]
     tags: ['v*']
   pull_request:
 
@@ -28,6 +28,7 @@ jobs:
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+                  -DNEBULABT_WITH_GROOT2=${{ matrix.compiler == 'gcc-11' && 'ON' || 'OFF' }}
 
       - name: Build
         run: cmake --build build -j$(nproc)
@@ -147,9 +148,33 @@ jobs:
           find . -name "*.cpp.o" | while read o; do
             gcov -o "$(dirname "$o")" "$o" >/dev/null 2>&1 || true
           done
-          python3 scripts/coverage.py "$PWD" | tee coverage_report.txt >> "$GITHUB_STEP_SUMMARY"
+          python3 "$GITHUB_WORKSPACE/scripts/coverage.py" "$PWD" "$GITHUB_WORKSPACE" | tee coverage_report.txt >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-report
           path: build/CMakeFiles/coverage_report.txt
+
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test native ARM64 defaults
+        run: |
+          cmake --preset release
+          cmake --build --preset release -j2
+          ctest --preset release
+          test -z "$(git status --porcelain)"
+
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang-format-18 clang-tidy-18
+      - name: Check extracted runtime units
+        shell: bash
+        run: |
+          cmake --preset dev
+          units=(src/core/{journal_host,compensation,pack_router}.cpp)
+          clang-format-18 --dry-run --Werror "${units[@]}"
+          clang-tidy-18 -p build/dev "${units[@]}"

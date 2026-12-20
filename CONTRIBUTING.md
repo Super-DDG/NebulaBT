@@ -13,17 +13,40 @@ cmake --build build -j
 cd build && ctest --output-on-failure
 ```
 
-Requirements: C++17 compiler, CMake ≥ 3.16. BehaviorTree.CPP 4.9 is fetched
-automatically (or set `NEBULABT_BT_CPP_SOURCE_DIR` to a local copy).
+Use C++17 and CMake 3.16 or later. The vendored BehaviorTree.CPP 4.11
+build needs no network. With CMake 3.21+ use these shortcuts.
+
+```bash
+cmake --preset dev
+cmake --build --preset dev -j4
+ctest --preset dev
+```
+
+## Coding conventions
+
+Use PascalCase for types and enum values, camelCase for functions, snake_case
+for local variables, trailing underscores for private members, kPascalCase for
+constants, and snake_case for file names. Preserve existing public names.
+Document ownership, cancellation, threading and failure contracts in English
+Doxygen comments. Explain invariants at lock and callback boundaries.
+
+Format changed C++ code with clang-format 18. Run clang-tidy 18 with
+`-p build/dev` after configuring. Avoid unrelated mechanical churn.
+Keep domain adapters outside the runtime. See [architecture](ARCHITECTURE.md)
+and the [roadmap](ROADMAP.md).
+
+For releases, update the project version, prerelease suffix and
+`include/nebulabt/version.hpp` together. Configure checks all components.
+Validate the installed target with `tests/install_consumer` before tagging.
 
 ## Ground rules
 
-1. **Every PR must pass `ctest` and `nebula validate`.**
+1. **Run CTest and validate changed trees with their registered actions.**
    Tree files and packs are validated at load time on purpose — if your
    example ships a broken tree, the build should say so, not the robot.
 2. **Design changes need an ADR.**
    Significant decisions (new subsystems, API shape, semantics) are recorded
-   in `docs/adr/NNNN-title.md` before or with the implementation. Look at
+   in `docs/adr/ADR-NNN-title.md` before or with the implementation. Look at
    ADR-001..003 for the format: context → decision → consequences.
 3. **C++17 only.** No coroutines, no C++20 features. The callback-continuation
    node API (ADR-002) is the async story — don't reintroduce polling.

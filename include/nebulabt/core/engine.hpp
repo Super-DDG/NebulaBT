@@ -73,19 +73,17 @@ public:
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
-  /// 注册业务动作;registrationId 即树 XML 中的节点标签。
-  /// 端口声明取自 action 实例(运行期),经 BT.CPP 的
-  /// registerNodeType(id, ports, args...) 显式注册。
+  /// Register an XML node tag and its runtime port declarations before loading trees.
   void registerAction(const std::string& registrationId, NebulaActionPtr action);
 
+  /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
+  /// Submit a tree from an XML file.
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec = {});
 
-  /// 加载树包(目录须含 pack.json)。加载即全量校验:每棵树可解析、
-  /// schema 数据流检查通过,失败抛异常——CI 中加载全部 pack 即门禁。
-  /// 注意:先 registerAction 再 loadPack(树中的节点必须已注册)。
-  /// manifestDir 指向含 pack.json(或 pack.yaml,YAML 支持编译启用时)
-  /// 的目录;加载即校验全部树,失败抛异常(CI 门禁)。
+  /// Parse and validate every tree in a pack directory. Register actions first.
+  /// The directory must contain pack.json or, with YAML support, pack.yaml.
+  /// Throws on invalid manifests, unresolved nodes or schema errors.
   void loadPack(const std::string& manifestDir);
 
   /// 已加载 pack 提供的任务类型清单(编排宿主展示/路由用)
@@ -96,8 +94,8 @@ public:
   };
   std::vector<TaskTypeInfo> loadedTaskTypes() const;
 
-  /// 按 task_type 从已加载树包解析树文件并提交(spec.schema/timeout_ms
-  /// 未显式给出时,采用 pack 声明的默认值)
+  /// Resolve a task type from a loaded pack and apply its schema and timeout defaults.
+  /// On rejection the returned handle is empty and error() describes the cause.
   TaskHandle submitTask(TaskSpec spec);
 
   /// 灰度路由:task_id 哈希 % 100 < percent 的任务路由到指定版本,
@@ -112,11 +110,13 @@ public:
 
   void onFinished(FinishedCallback cb);
 
-  /// journal 事件回调(提交/启动/检查点/终态;持久化即在此写文件/DB)
+  /// Observe journal events. Observers cannot acknowledge durable writes.
   void setJournalSink(JournalSink cb);
+  /// Return true from the sink only after the event meets the storage durability contract.
   void setDurableJournalSink(DurableJournalSink cb);
 
-  /// Retain the latest value and wake tasks waiting for this key. Thread-safe.
+  /// Thread-safe latest-value store. Updates may coalesce and old values remain visible.
+  /// Use a per-operation identifier when correlating a device response.
   bool publishSignal(const std::string& name, nlohmann::json value);
 
   /// Select a loaded version for new submissions and clear that pack's canary.

@@ -118,8 +118,7 @@ QUEUED → RUNNING → SUCCEEDED / FAILED / CANCELED
 - `nebula validate <tree.xml> [schema.json]` CLI:CI 门禁
 - 树内端口类型检查由 BT.CPP 加载期完成(免费)
 
-已知边界(L2 v0):Script/ScriptCondition 代码串中引用的键暂不检查;
-后续随树包(M3)补齐。
+从 1.8 起，L2 检查 Script 和 ScriptCondition 读取的黑板键。赋值目标按写入处理。
 
 ### 4.6 策略引擎(已实现,M1)
 
@@ -253,7 +252,9 @@ nebula replay   <journal-file> [--until N] # 恢复态预演(M6)
 nebula doc      <tree.xml>                 # 树 -> mermaid 流程图(M3)
 ```
 
-## 5. 路线图 {#roadmap}
+## 5. 历史里程碑 {#roadmap}
+
+以下编号属于早期设计记录。当前开发计划见 [ROADMAP.md](../ROADMAP.md)。
 
 | 里程碑 | 内容 | 验收 |
 |---|---|---|

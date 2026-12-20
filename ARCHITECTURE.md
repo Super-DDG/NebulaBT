@@ -1,0 +1,52 @@
+# NebulaBT runtime architecture
+
+NebulaBT runs multiple tasks inside one process. Applications own device drivers,
+service clients and game objects. The public boundary is the installed
+`nebulabt::nebulabt` CMake target and headers under `include/nebulabt`.
+Internal headers under `src/core` are private. The units below share an
+EngineCore instance and do not introduce additional workers or public libraries.
+
+## Follow one task
+
+| Step | Source under src/core | Responsibility |
+| --- | --- | --- |
+| Submit | engine.cpp, pack_router.cpp | Resolve a pinned, active or canary pack and construct the tree |
+| Validate | tree_check.cpp, schema.cpp | Check data flow, schema and handoff placement |
+| Admit | resource_queue.cpp | Reserve a complete resource set or queue by priority and submission order |
+| Execute | scheduler.cpp, engine_core.cpp | Dispatch jobs, tick the tree, handle timers and publish terminal state |
+| Interact | bridge_node.cpp, signals.cpp | Bridge async actions and wake waiters on latest-value changes |
+| Persist | journal_host.cpp, journal_file.cpp | Sequence events, acknowledge durable writes and restore checkpoints |
+| Unwind | compensation.cpp | Run armed steps in reverse order on the failure path |
+| Inspect | task.cpp, node_stats.cpp | Expose task handles, results and diagnostic snapshots |
+
+## Concurrency contracts
+
+- One scheduler drives a given engine. In external-loop mode the host drives it via
+  poll(). Avoid blocking either path. A watchdog running on that scheduler cannot
+  interrupt a blocked callback.
+- Tree construction uses create_mu because the factory shares parser state.
+  EngineCore::mu protects registries and reservations. Copy observer functions while
+  locked and call them after releasing the lock. Keep journal history under journal_mu.
+- Read a live tree on the scheduler thread. Use TaskHandle::explain() from clients.
+  An async completion may arrive after cancellation. Return results through Done
+  and avoid retaining references to tree-owned state across callbacks.
+- A queued reservation can block another waiter even when the device is idle.
+  A cooperative YieldPoint must permit transfer of every held resource.
+  Software task cancellation alone cannot establish physical device safety.
+
+## Recovery boundaries
+
+A durable action records intent before issuing an external request. After a crash,
+an intent without a committed result requires reconciliation using the original
+operation key. A checkpoint cannot make an arbitrary external call atomic.
+The latest value of a signal can predate the current operation. Correlate replies
+in the adapter. In-process pause state does not survive a restart.
+
+## 维护指引
+
+从提交入口追踪任务时，先检查树包版本和校验结果，再检查资源预约、调度和节点回调。
+修改暂停或取消时同时检查补偿和终态发布。修改恢复路径时同时运行设备恢复、随机恢复
+和进程崩溃测试。M01 保留 EngineCore 的状态所有权，后续模块拆分以可独立验证的行为边界为准。
+
+See [usage](docs/USAGE.md), [design history](docs/DESIGN.md) and
+[engineering decisions](docs/adr/ADR-004-runtime-boundaries.md).

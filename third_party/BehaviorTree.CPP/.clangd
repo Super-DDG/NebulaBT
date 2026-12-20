@@ -1,9 +1,0 @@
-CompileFlags:
-  Add:
-    - -xc++
-    - -std=c++17
-    - -I/home/super/framework/NebulaBT/third_party/BehaviorTree.CPP/include
-    - -I/home/super/framework/NebulaBT/third_party/BehaviorTree.CPP/3rdparty
-    - -I/home/super/framework/NebulaBT/third_party/BehaviorTree.CPP/3rdparty/minitrace
-    - -I/home/super/framework/NebulaBT/third_party/BehaviorTree.CPP/3rdparty/tinyxml2
-    - -I/home/super/framework/NebulaBT/third_party/BehaviorTree.CPP/3rdparty/minicoro

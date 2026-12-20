@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.8.1 LANGUAGES CXX)
+project(nebulabt VERSION 1.9.0 LANGUAGES CXX)
+set(NEBULABT_VERSION_SUFFIX "-rc.1")
+include(cmake/CheckVersion.cmake)
 
 include(GNUInstallDirs)
 
@@ -19,7 +21,7 @@ option(NEBULABT_BUILD_BENCH "Build the core performance benchmark" ON)
 option(NEBULABT_WITH_YAML "Support pack.yaml manifests via yaml-cpp" OFF)
 # Groot2 实时可视化(M7):BT.CPP 编译期开启 BTCPP_GROOT_INTERFACE 才有
 # Groot2Publisher 符号(需 ZeroMQ)。选项必须在 FetchContent 之前声明
-option(NEBULABT_WITH_GROOT2 "Enable Groot2 live visualization (needs ZeroMQ)" ON)
+option(NEBULABT_WITH_GROOT2 "Enable Groot2 live visualization (needs ZeroMQ)" OFF)
 
 # 消毒器(测试加固):address | undefined | thread | 组合(逗号分隔)
 #   cmake -S . -B build-asan -DNEBULABT_SANITIZE=address
@@ -95,6 +97,9 @@ add_library(nebulabt
   src/core/schema.cpp
   src/core/engine.cpp
   src/core/engine_core.cpp
+  src/core/journal_host.cpp
+  src/core/compensation.cpp
+  src/core/pack_router.cpp
   src/core/resource_queue.cpp
   src/core/signals.cpp
   src/core/bridge_node.cpp

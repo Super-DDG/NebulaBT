@@ -1,0 +1,35 @@
+# NebulaBT development roadmap / 开发路线
+
+The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
+describe prior releases. Version targets below are proposals, not shipped APIs.
+The current candidate is 1.9.0-rc.1. CMake uses the numeric version 1.9.0.
+
+| ID | Target | Scope / 范围 | Acceptance / 验收 |
+| --- | --- | --- | --- |
+| M01 | 1.9 | Engineering foundation 工程治理 | Clean default build, CTest and installed consumer |
+| M02 | 1.10 | Lifecycle 任务诊断 | Explain every queue wait, including indirect reservations |
+| M03 | 1.11 | Executors 执行隔离 | A blocked isolated action does not stall unrelated tasks |
+| M04 | 1.12 | Scheduling 资源调度 | No duplicate ownership during cancellation and handoff |
+| M05 | 1.13 | Events 事件语义 | A stale acknowledgement cannot complete a new operation |
+| M06 | 1.14 | Composition 任务组合 | Detect cycles and verify child cancellation and joining |
+| M07 | 1.15 | Recovery 恢复 | Inject crashes at durable boundaries and surface unknown outcomes |
+| M08 | 1.16 | Diagnostics 观测 | Trace a wait from task to resource to owner |
+| M09 | 1.17 | Adapters 领域适配 | Run robot, service and game examples without hardware |
+| M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
+| M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
+| M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |
+
+## M01 release checklist
+
+1. Record baseline 863d159 and run all 15 CTest cases.
+2. Review public declarations and [runtime boundaries](ARCHITECTURE.md).
+3. Verify fresh configuration without ZeroMQ and explicit Groot2 builds in CI.
+4. Verify presets, static checks, installed consumer and a clean source tree.
+5. Review ARM64, sanitizers and compiler matrix results before publishing a tag.
+
+## M02 first regression
+
+A owns base. B requests base and camera at priority 5. C requests camera at
+priority 1. X requests audio. X should complete. Explain that B waits on A
+and C waits on B's reservation. After A releases, B and C should finish in
+order. Keep these diagnostics separate from future changes to fairness policy.

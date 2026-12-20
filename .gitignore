@@ -10,3 +10,4 @@ build*
 Testing/
 # 私有文档(内部战略/路线,不入库)
 docs/private/
+/third_party/BehaviorTree.CPP/.clangd

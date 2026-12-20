@@ -1,19 +1,19 @@
 # NebulaBT · 星云树
 
-**把混沌坍缩成秩序。**
+**面向机器人、嵌入式 Linux、云端服务和游戏的 C++17 任务编排运行时。**
 
-> 星云,是宇宙中最混沌的物质;它坍缩,才成为恒星。
-> 业务逻辑也是一团星云——NebulaBT 给它们引力,让混沌坍缩成一棵清晰的树。
+在一个进程里并发管理行为树任务，协调共享资源，记录失败原因，并从已提交的检查点恢复。
+导航、支付等外部操作需要适配器提供幂等执行或结果核对。
 
-NebulaBT 把行为树从游戏 AI 的专属武器,变成所有业务工程师的日常工具——
-让复杂业务逻辑以**声明式、可解释、可恢复、可测试**的方式组织。
-写业务,不写胶水。
+[架构](ARCHITECTURE.md) · [开发路线](ROADMAP.md) · [使用指南](docs/USAGE.md)
 
-## 为什么
+## 从业务场景开始
 
-800 行 if-else、看不见的调用链、散落各处的状态——每个大代码库都会长成这样,
-直到没人敢动。行为树在游戏和机器人领域已经解决了"结构"问题;
-NebulaBT 让其他行业的工程师也能用上这个解法。
+- [配送机器人](examples/robot_delivery) 展示底盘停稳、回充插单和恢复配送。
+- [订单履约](examples/order_fulfillment) 展示失败后的逆序补偿。
+- [游戏 NPC](examples/game_npc) 展示决策与运行期守护。
+
+## 主要能力
 
 | 亮点 | 痛点 → 解法 |
 |---|---|
@@ -57,9 +57,12 @@ NebulaBT 让其他行业的工程师也能用上这个解法。
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/examples/hello_tree/hello_tree
+./build/examples/robot_delivery/robot_delivery
+(cd build && ctest --output-on-failure)
 ```
 
-C++17。精简构建可关闭 Groot2 和 YAML。BehaviorTree.CPP 4.11 已 vendored 于
+C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开发包并加上
+`-DNEBULABT_WITH_GROOT2=ON` 可启用实时视图。BehaviorTree.CPP 4.11 已 vendored 于
 `third_party/`，构建零网络；`-DNEBULABT_BT_CPP_VENDOR=OFF` 可改用系统安装版本。**平台为 Linux / POSIX**
 (journal fsync 与时间处理使用 POSIX 接口,Windows 暂不支持)。
 
@@ -81,11 +84,11 @@ C++17。精简构建可关闭 Groot2 和 YAML。BehaviorTree.CPP 4.11 已 vendor
 
 ## 状态
 
-默认配置注册 14 项 CTest，涵盖单测、并发压测、
+默认配置注册 15 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,
-[基准](docs/benchmarks.md))。路线图见 [docs/DESIGN.md](docs/DESIGN.md#roadmap)。
+[基准](docs/benchmarks.md))。路线图见 [ROADMAP.md](ROADMAP.md)。
 
 明确的边界:不是 BPMN/人审工作流引擎,不是规则引擎,单进程
 (journal 设计为分布式留了门)。

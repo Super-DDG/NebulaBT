@@ -590,8 +590,7 @@ nebula doc      <tree.xml>        # 树 → mermaid 流程图(评审/交接)
 ```cpp
 spec.groot2_port = 1667;   // 提交时开启;端口被占用只告警不影响任务
 ```
-用 [Groot2](https://www.behaviortree.cc/) 连接即可实时观看树执行
-(需要 BT.CPP 编译时开启 GROOT_INTERFACE)。
+用 [Groot2](https://www.behaviortree.cc/) 连接即可实时观看树执行。从 1.9 起新构建默认关闭此功能。安装 ZeroMQ 开发包并配置 `-DNEBULABT_WITH_GROOT2=ON`。使用系统 BT.CPP 时，该库也需启用 Groot2。
 
 ---
 

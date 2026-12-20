@@ -1,0 +1,3 @@
+Checks: '-*,bugprone-use-after-move,bugprone-infinite-loop,performance-move-const-arg,modernize-use-nullptr'
+WarningsAsErrors: 'bugprone-use-after-move,bugprone-infinite-loop'
+HeaderFilterRegex: '.*(include/nebulabt|src/core)/.*'

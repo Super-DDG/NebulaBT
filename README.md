@@ -2,23 +2,21 @@
 
 [![ci](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
-**Collapse chaos into order.**
+**A C++17 task orchestration runtime for robots, embedded Linux, cloud services and games.**
 
-> 星云,是宇宙中最混沌的物质;它坍缩,才成为恒星。
-> 业务逻辑也是一团星云——NebulaBT 给它们引力,让混沌坍缩成一棵清晰的树。
+Run concurrent behavior trees in one process, coordinate shared resources, inspect failures
+and resume from committed checkpoints. External effects require an adapter that can
+deduplicate requests or reconcile outcomes.
 
-NebulaBT turns behavior trees from a game-AI specialty into an everyday tool
-for business engineers. It organizes complex business logic in a way that is
-**declarative, explainable, recoverable and testable**.
+[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [中文](README.zh-CN.md)
 
-Write business logic, not glue code.
+## Start with a scenario
 
-## Why
+- [Robot delivery](examples/robot_delivery) waits for a stopped base before handing control to recharge.
+- [Order fulfillment](examples/order_fulfillment) compensates completed steps in reverse order.
+- [Game NPC](examples/game_npc) combines decisions with runtime guards.
 
-Long if-else chains, opaque call paths, state scattered across modules — every
-large codebase grows this way until nobody dares to touch it. Behavior trees
-already solved the *structural* problem in games and robotics; NebulaBT makes
-that solution usable for everyone else.
+## Features
 
 | Highlight | Pain → Cure |
 |---|---|
@@ -28,7 +26,7 @@ that solution usable for everyone else.
 | Safety you cannot forget | Timeouts, retry budgets, watchdogs, cancel propagation and resource limits wrapped by the engine, not by authors |
 | A crash is not the end | Power-safe journal (length-prefixed + CRC, torn-tail tolerant) + checkpoints + idempotency → resume |
 | Compensation you cannot forget to write | `Compensable`: declare the undo next to the do; the engine runs them in reverse on failure (Saga) |
-| Guards that hold while you run | `ReactiveGuard`: a blackboard condition re-checked for the whole subtree; violation halts it (e-stop, safety zones) |
+| Guards that hold while you run | `ReactiveGuard`: a blackboard condition re-checked for the whole subtree; violation halts it (application-level interlocks) |
 | Trees are assets, not copies | Template trees + instance overrides; versioned tree packs |
 | Testing is recording | Mocks and fault injection from the same capability interface; virtual clock; 200-round randomized crash/recovery property tests |
 | An agent skeleton, guarded | `LLMDecision`: the LLM only picks a branch; hallucinations stop at the node boundary; a guard can veto mid-flight |
@@ -122,9 +120,13 @@ Build:
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/examples/hello_tree/hello_tree
+./build/examples/robot_delivery/robot_delivery
+(cd build && ctest --output-on-failure)
 ```
 
-C++17, no other runtime dependencies. BehaviorTree.CPP 4.11 is vendored in
+Use C++17 and CMake 3.16+. Fresh builds disable Groot2 and YAML by default.
+For live views, install ZeroMQ development files and configure with
+`-DNEBULABT_WITH_GROOT2=ON`. BehaviorTree.CPP 4.11 is vendored in
 `third_party/` — building needs no network; `-DNEBULABT_BT_CPP_VENDOR=OFF`
 or `-DNEBULABT_BT_CPP_SOURCE_DIR=<path>` switches to a system/local BT.CPP instead.
 **Platforms: Linux / POSIX** (journal fsync and time handling use POSIX
@@ -203,12 +205,12 @@ See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
 
 ## Status
 
-The default configuration registers 14 CTest cases for unit tests, concurrency
+The default configuration registers 15 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline
 (~630 ns/tick, [benchmarks](docs/benchmarks.md)).
-See the [roadmap](docs/DESIGN.md#roadmap) for what's next.
+See the [roadmap](ROADMAP.md) for what's next.
 
 Explicit non-goals: not a BPMN / human-workflow engine, not a rules engine,
 single-process only (journal design leaves the door open).
