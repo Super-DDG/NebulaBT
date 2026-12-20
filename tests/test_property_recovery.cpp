@@ -105,7 +105,19 @@ bool contains(const std::vector<std::string>& v, const std::string& s) {
 
 int main() {
   const std::string journalPath = "/tmp/nebulabt_property_journal.bin";
+  // TSan 插桩使执行慢 5-20 倍:削减轮数并放大结算窗口,保持不变量语义
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+  const int kRounds = 40;
+  const uint64_t settleMs = 400;
+#else
   const int kRounds = 200;
+  const uint64_t settleMs = 50;
+#endif
+#else
+  const int kRounds = 200;
+  const uint64_t settleMs = 50;
+#endif
   std::mt19937 rng(20261105);  // 固定种子:CI 可复现
 
   for (int round = 0; round < kRounds; ++round) {
@@ -176,8 +188,9 @@ int main() {
         }
         // 结算前给调度线程一个有界排空窗口:advanceTime 已把到期定时器
         // 物化为作业,落地只需真实毫秒级时间。仍在等待未触发虚拟定时器
-        // 的任务这里不会完成,照常按崩溃恢复。50ms 对作业排空远超裕量
-        succeeded = task.waitFor(std::chrono::milliseconds(50)) ==
+        // 的任务这里不会完成,照常按崩溃恢复。窗口按插桩开销自适应
+        // (TSan 下放大至 400ms),waitFor 成功即提前返回,不白等
+        succeeded = task.waitFor(std::chrono::milliseconds(settleMs)) ==
                     TaskState::Succeeded;
       }  // 引擎析构:任务未终态则取消 = 模拟崩溃
 

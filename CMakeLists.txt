@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.8.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.8.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 

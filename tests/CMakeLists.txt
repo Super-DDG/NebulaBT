@@ -33,7 +33,7 @@ set_tests_properties(nebulabt_embed PROPERTIES TIMEOUT 30)
 add_executable(nebulabt_property test_property_recovery.cpp)
 target_link_libraries(nebulabt_property PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_property COMMAND nebulabt_property)
-set_tests_properties(nebulabt_property PROPERTIES TIMEOUT 120)
+set_tests_properties(nebulabt_property PROPERTIES TIMEOUT 300)
 
 # kill -9 实机恢复测试(依赖 fork/SIGKILL,仅 POSIX)
 if(UNIX AND NOT APPLE)

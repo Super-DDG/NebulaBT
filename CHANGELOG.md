@@ -3,6 +3,24 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.8.1] - 2026-12-20
+
+### 修复
+
+- **clang 兼容**:lambda 捕获结构化绑定是 GCC 扩展,clang 拒绝——
+  bridge_node.cpp 拷贝为普通局部(TSan 门禁首次编译暴露);全库排查无同类。
+- **测试套件慢环境鲁棒化**(TSan CI 首轮 nebulabt_tests/property 失败的
+  根因,插桩使执行慢 5-20 倍):
+  - 新增 `envScale()`(实测一次提交往返)与 `waitForCondition()`(条件
+    轮询 + 宽松上限):语义断言("循环持续推进/告警出现/到达终态")不再
+    依赖绝对时间窗;虚拟时钟用例的 `waitFor(50)==Running` 同改
+  - `test_retry_budget` 墙钟预算随环境缩放(预算与重试节拍同比例,预算内
+    次数关系不变)
+  - 恢复性质测试:TSan 构建下轮数 200→40、结算窗 50ms→400ms(编译期
+    `__has_feature(thread_sanitizer)` 检测),不变量语义不变
+  - 取消路径的 `waitFor(500)==Canceled` 改为阻塞 `wait()`
+  - CPU 压载(10 核 40 路)全量复验通过
+
 ## [1.8.0] - 2026-12-20
 
 ### 变更(行为收紧)

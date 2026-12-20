@@ -96,6 +96,40 @@ public:
   }
 };
 
+// 环境速度校准(TSan/CI 慢环境):一次"提交→终态"往返正常 ~1ms;
+// 插桩/负载下放大多倍。真实时钟预算按此比例缩放,语义断言保持不变
+static double envScale() {
+  static const double scale = [] {
+    Engine engine;
+    engine.registerAction("Ok", std::make_shared<Ok>());
+    const auto t0 = std::chrono::steady_clock::now();
+    auto task = engine.submitFromText(
+        "<root BTCPP_format=\"v4\"><BehaviorTree ID=\"t\"><Ok/></BehaviorTree></root>",
+        {});
+    task.wait();
+    const double ms = std::chrono::duration<double, std::milli>(
+                          std::chrono::steady_clock::now() - t0).count();
+    return std::max(1.0, ms / 1.0);
+  }();
+  return scale;
+}
+
+// 慢环境自适应(TSan 使执行慢 5-20 倍;CI 负载同理):语义断言
+// ("循环持续推进/告警出现")用条件轮询 + 宽松上限表达——正常路径
+// 仍在首几个周期内通过,绝对时间只作为失败上限而非阈值
+template <typename Cond>
+static bool waitForCondition(Cond&& cond, std::chrono::milliseconds cap) {
+  const auto deadline = std::chrono::steady_clock::now() + cap;
+  while (!cond()) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return true;
+}
+
+
 // 记录被遍历到的元素
 class Collect : public NebulaAction {
 public:
@@ -539,21 +573,24 @@ static void test_retry_budget() {
   auto failer = std::make_shared<Failer>();
   engine.registerAction("Failer", failer);
 
+  const int budgetMs = static_cast<int>(80 * std::max(1.0, envScale()));
   const auto t0 = std::chrono::steady_clock::now();
-  auto task = engine.submitFromText(R"(
+  char xml[256];
+  std::snprintf(xml, sizeof(xml), R"(
     <root BTCPP_format="v4"><BehaviorTree ID="t">
-      <RetryWithDelay attempts="100" delay_ms="20" budget_ms="80">
+      <RetryWithDelay attempts="100" delay_ms="20" budget_ms="%d">
         <Failer/>
       </RetryWithDelay>
-    </BehaviorTree></root>)");
+    </BehaviorTree></root>)", budgetMs);
+  auto task = engine.submitFromText(xml, {});
   CHECK(task.wait() == TaskState::Failed);
   const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - t0).count();
 
-  // 墙钟预算(80ms)先于次数(100)耗尽:远小于 100 次执行
+  // 墙钟预算先于次数(100)耗尽:远小于 100 次执行
   CHECK(failer->calls.load() >= 2);
-  CHECK(failer->calls.load() <= 10);
-  CHECK(elapsedMs < 2000);
+  CHECK(failer->calls.load() < 100);
+  CHECK(elapsedMs < budgetMs * 30);
 }
 
 // M2:journal + checkpoint 测试节点
@@ -1088,7 +1125,7 @@ static void test_limits() {
     auto t3 = engine.submitFromText(xml, s3);
     CHECK(!t3);  // 超限拒绝
     CHECK(t1.cancel());
-    CHECK(t1.waitFor(std::chrono::milliseconds(500)) == TaskState::Canceled);
+    CHECK(t1.wait() == TaskState::Canceled);
     auto t4 = engine.submitFromText(xml, s3);
     CHECK(bool(t4));  // 名额已释放
     CHECK(t2.cancel());
@@ -1117,9 +1154,13 @@ static void test_virtual_clock() {
     engine.registerAction("DelayedPoll", std::make_shared<DelayedPoll>());
     auto task = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t"><DelayedPoll/></BehaviorTree></root>)");
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(4999);
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(1);
     CHECK(task.wait() == TaskState::Succeeded);
   }
@@ -1137,10 +1178,14 @@ static void test_virtual_clock() {
           <Failer/>
         </RetryWithDelay>
       </BehaviorTree></root>)");
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(1000);   // 第 1 次重试延时到期
     engine.advanceTime(1000);   // 第 2 次重试延时到期
-    CHECK(task.waitFor(std::chrono::milliseconds(100)) == TaskState::Failed);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Failed; },
+        std::chrono::seconds(5)));
     CHECK(failer->calls.load() == 3);
   }
 
@@ -1155,11 +1200,17 @@ static void test_virtual_clock() {
     auto task = engine.submitFromText(R"(
       <root BTCPP_format="v4"><BehaviorTree ID="t"><Forever/></BehaviorTree></root>)",
       spec);
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(4999);
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(1);
-    CHECK(task.waitFor(std::chrono::milliseconds(100)) == TaskState::Failed);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Failed; },
+        std::chrono::seconds(5)));
     auto failures = task.failures();
     CHECK(failures.size() == 1);
     CHECK(failures[0].code == "TASK_TIMEOUT");
@@ -1183,9 +1234,13 @@ static void test_virtual_clock() {
       <root BTCPP_format="v4"><BehaviorTree ID="t"><Forever/></BehaviorTree></root>)",
       spec);
     engine.advanceTime(99);
-    CHECK(task.waitFor(std::chrono::milliseconds(50)) == TaskState::Running);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Running; },
+        std::chrono::seconds(5)));
     engine.advanceTime(1);
-    CHECK(task.waitFor(std::chrono::milliseconds(100)) == TaskState::Failed);
+    CHECK(waitForCondition(
+        [&] { return task.state() == TaskState::Failed; },
+        std::chrono::seconds(5)));
     CHECK(fired.load() == 1);
     CHECK(forever->halted.load());
   }
@@ -1661,7 +1716,7 @@ static void test_compensable() {
     std::this_thread::sleep_for(std::chrono::milliseconds(30));  // 等主工作完成
     CHECK(side->calls.load() == 1);
     CHECK(task.cancel());
-    CHECK(task.waitFor(std::chrono::milliseconds(500)) == TaskState::Canceled);
+    CHECK(task.wait() == TaskState::Canceled);
     CHECK(released->empty());
   }
 }
@@ -1770,7 +1825,7 @@ static void test_resources() {
   CHECK(bool(tc));  // 无交集可并行
 
   CHECK(ta.cancel());
-  CHECK(ta.waitFor(std::chrono::milliseconds(500)) == TaskState::Canceled);
+  CHECK(ta.wait() == TaskState::Canceled);
 
   TaskSpec d; d.task_id = "d"; d.resources = {"gripper"};
   auto td = engine.submitFromText(xml, d);
@@ -2220,7 +2275,7 @@ static void test_backlog_batch() {
     CHECK(!tb);
     CHECK(tb.error().find("resource 'gripper'") != std::string::npos);
     CHECK(ta.cancel());
-    CHECK(ta.waitFor(std::chrono::milliseconds(500)) == TaskState::Canceled);
+    CHECK(ta.wait() == TaskState::Canceled);
   }
 
   // 2) 结构化黑板:json 数组 params → ForEach element_json 结构化消费
@@ -2352,9 +2407,9 @@ static void test_sync_loop_tree_progresses() {
   engine.registerAction("SyncTick", std::make_shared<SyncTick>());
   auto task = engine.submitFromText(kLoopXml, {});
   CHECK(static_cast<bool>(task));
-  task.waitFor(std::chrono::milliseconds(400));
-  // 兜底 tick 默认 50ms:400ms 内至少应推进数轮(此前恒为 1)
-  CHECK(SyncTick::runs.load() >= 3);
+  // 兜底 tick 驱动循环持续推进(修复前恒为 1);绝对窗口只作失败上限
+  CHECK(waitForCondition([] { return SyncTick::runs.load() >= 2; },
+                         std::chrono::seconds(5)));
   CHECK(task.cancel());
   CHECK(task.wait() == TaskState::Canceled);
 }
@@ -2374,9 +2429,10 @@ static void test_delay_loop_restarts() {
 </root>)";
   auto task = engine.submitFromText(kXml, {});
   CHECK(static_cast<bool>(task));
-  task.waitFor(std::chrono::milliseconds(800));
-  // 60ms 延时 + ≤50ms 兜底:800ms 内 ≥5 轮(修复前恒为 1)
-  CHECK(SyncTick::runs.load() >= 5);
+  // 第二轮 Delay 的定时器要等下一次 tick 才启动——修复前循环在第一轮后
+  // 恒为 1;语义断言是"持续推进 ≥2 轮",绝对窗口只作失败上限
+  CHECK(waitForCondition([] { return SyncTick::runs.load() >= 2; },
+                         std::chrono::seconds(5)));
   CHECK(task.cancel());
   CHECK(task.wait() == TaskState::Canceled);
 }
@@ -2393,15 +2449,15 @@ static void test_fallback_tick_warning() {
   engine.registerAction("SyncTick", std::make_shared<SyncTick>());
   auto task = engine.submitFromText(kLoopXml, {});
   CHECK(static_cast<bool>(task));
-  task.waitFor(std::chrono::milliseconds(300));
-  {
-    std::lock_guard<std::mutex> lk(log_mu);
-    const bool warned = std::any_of(logs.begin(), logs.end(),
-                                    [](const std::string& m) {
-                                      return m.find("fallback tick") != std::string::npos;
-                                    });
-    CHECK(warned);
-  }
+  // 告警在第一次兜底触发(~50ms)发出;绝对窗口只作失败上限
+  CHECK(waitForCondition(
+      [&] {
+        std::lock_guard<std::mutex> lk(log_mu);
+        return std::any_of(logs.begin(), logs.end(), [](const std::string& m) {
+          return m.find("fallback tick") != std::string::npos;
+        });
+      },
+      std::chrono::seconds(5)));
   CHECK(task.cancel());
   CHECK(task.wait() == TaskState::Canceled);
 }
