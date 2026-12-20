@@ -3,6 +3,14 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.11.0-rc.1] - Unreleased
+
+- Added Executor, ThreadPoolExecutor, testkit::ManualExecutor and registerBlockingAction.
+  The new path supports bounded admission, cancellation tokens and per-activation deadlines.
+- Added schedulerStats(), slow action start warnings and an isolation benchmark.
+- Added [execution contracts](docs/EXECUTORS.md). Rebuild C++ consumers for changed
+  Scheduler and NebulaCtx layouts. No changes to the tree or journal format.
+
 ## [1.10.0-rc.1] - Unreleased
 
 - Added TaskHandle::snapshot(), Engine::activeTasks() and Engine::onStateChanged().

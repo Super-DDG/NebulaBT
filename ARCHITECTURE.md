@@ -13,6 +13,7 @@ EngineCore instance and do not introduce additional workers or public libraries.
 | Submit | engine.cpp, pack_router.cpp | Resolve a pinned, active or canary pack and construct the tree |
 | Validate | tree_check.cpp, schema.cpp | Check data flow, schema and handoff placement |
 | Admit | resource_queue.cpp | Reserve a complete resource set or queue by priority and submission order |
+| Offload | executor.cpp | Bound worker admission and return a single activation result through Done |
 | Execute | scheduler.cpp, engine_core.cpp | Dispatch jobs, tick the tree, handle timers and publish terminal state |
 | Interact | bridge_node.cpp, signals.cpp | Bridge async actions and wake waiters on latest-value changes |
 | Persist | journal_host.cpp, journal_file.cpp | Sequence events, acknowledge durable writes and restore checkpoints |

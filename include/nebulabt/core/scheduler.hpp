@@ -91,10 +91,15 @@ public:
 
 private:
   friend struct detail::EngineCore;
+  friend class Engine;
+  uint64_t max_queue_delay_ms_ = 0;
+  uint64_t max_timer_lateness_ms_ = 0;
+  Clock::time_point job_start_{};
 
   struct QueuedJob {
     Job job;
     bool counted;
+    Clock::time_point enqueued = Clock::now();
   };
   using TimerQueue = std::map<std::pair<uint64_t, TimerId>, TimerSpec>;
 

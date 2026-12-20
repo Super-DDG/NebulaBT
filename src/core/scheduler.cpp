@@ -267,6 +267,7 @@ size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
     auto timer = timers_.begin();
     if (timer != timers_.end() && timer->first.first <= now &&
         (!lastWasTimer || jobs_.empty())) {
+      max_timer_lateness_ms_ = std::max(max_timer_lateness_ms_, now - timer->first.first);
       lastWasTimer = true;
       const auto id = timer->first.second;
       if (timer->second.repeat) {
@@ -281,6 +282,9 @@ size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
       }
     } else if (!jobs_.empty()) {
       lastWasTimer = false;
+      const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
+          Clock::now() - jobs_.front().enqueued);
+      max_queue_delay_ms_ = std::max(max_queue_delay_ms_, static_cast<uint64_t>(delay.count()));
       job = std::move(jobs_.front().job);
       if (jobs_.front().counted) --pending_jobs_;
       jobs_.pop_front();
@@ -288,6 +292,7 @@ size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
       break;
     }
 
+    job_start_ = Clock::now();
     in_flight_ = true;
     lk.unlock();
     runGuarded(job);
@@ -309,6 +314,7 @@ void Scheduler::loop() {
     auto timer = timers_.begin();
     if (timer != timers_.end() && timer->first.first <= now &&
         (!lastWasTimer || jobs_.empty())) {
+      max_timer_lateness_ms_ = std::max(max_timer_lateness_ms_, now - timer->first.first);
       lastWasTimer = true;
       const auto id = timer->first.second;
       if (timer->second.repeat) {
@@ -323,6 +329,9 @@ void Scheduler::loop() {
       }
     } else if (!jobs_.empty()) {
       lastWasTimer = false;
+      const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
+          Clock::now() - jobs_.front().enqueued);
+      max_queue_delay_ms_ = std::max(max_queue_delay_ms_, static_cast<uint64_t>(delay.count()));
       job = std::move(jobs_.front().job);
       if (jobs_.front().counted) --pending_jobs_;
       jobs_.pop_front();
@@ -337,6 +346,7 @@ void Scheduler::loop() {
       continue;
     }
 
+    job_start_ = Clock::now();
     in_flight_ = true;
     lk.unlock();
     runGuarded(job);

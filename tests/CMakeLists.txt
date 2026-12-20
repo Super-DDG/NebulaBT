@@ -70,3 +70,8 @@ add_executable(nebulabt_lifecycle test_lifecycle.cpp)
 target_link_libraries(nebulabt_lifecycle PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_lifecycle COMMAND nebulabt_lifecycle)
 set_tests_properties(nebulabt_lifecycle PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_executor test_executor.cpp)
+target_link_libraries(nebulabt_executor PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_executor COMMAND nebulabt_executor)
+set_tests_properties(nebulabt_executor PROPERTIES TIMEOUT 60)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.10.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.11.0 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -96,6 +96,7 @@ add_library(nebulabt
   src/core/scheduler.cpp
   src/core/schema.cpp
   src/core/engine.cpp
+  src/core/executor.cpp
   src/core/engine_core.cpp
   src/core/journal_host.cpp
   src/core/compensation.cpp

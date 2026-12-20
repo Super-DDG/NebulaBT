@@ -1096,3 +1096,32 @@ timer->start(10);           // 10ms 粒度足够(兜底 tick 默认 50ms)
 观察者在调度线程发布状态并释放锁后同步执行，可调用 snapshot()。避免阻塞和等待任务。
 取消订阅不会中止已经捕获的回调，引用对象应覆盖引擎析构阶段。初始 QUEUED 不单独通知。
 详情见[状态迁移表和示例](LIFECYCLE.md)。
+
+<a id="m03-executors"></a>
+
+## 阻塞任务隔离（1.11）
+
+短同步动作和已有异步回调继续使用 registerAction。对可以安全丢弃结果的阻塞调用，
+用 registerBlockingAction 指定执行器。引擎默认不创建工作线程。以下示例创建两个工作线程，
+最多容纳 32 个等待作业。
+
+```cpp
+auto io = std::make_shared<nebulabt::ThreadPoolExecutor>(2, 32);
+engine.registerBlockingAction("Read", io, [](const nebulabt::WorkContext& w) {
+  if (w.cancellation.stopRequested())
+    return nebulabt::WorkResult{BT::NodeStatus::FAILURE, {}};
+  return nebulabt::WorkResult{BT::NodeStatus::SUCCESS, {{"value", 42}}};
+}, {BT::OutputPort<int>("value")}, std::chrono::milliseconds(500));
+```
+
+- 工作线程读取 w.inputs 输入副本，XML 字面量保留字符串类型。输出由调度线程写回。
+- 队列满或关闭时分别报告 EXECUTOR_FULL、EXECUTOR_CLOSED。已取消的排队作业在出队时跳过。
+- 截止时间从节点激活开始，包含排队。超时报告 WORK_DEADLINE，工作函数抛异常报告 WORK_EXCEPTION。
+- 取消是协作式的。超时可以先结束任务并释放资源，底层调用仍可能继续。设备动作需要确认实际停止时，
+  请使用带交接确认的 NebulaAction。外部副作用仍需自行实现幂等与恢复。
+- 关闭时停止提交，调用 io->close()，完成或取消任务，再在宿主线程释放最后一个池引用。
+  若底层调用无法返回，等待线程退出可能一直阻塞。
+- io->stats() 查看队列和并发统计。engine.schedulerStats() 查看调度延迟、当前作业耗时和慢启动次数。
+  setSlowActionThreshold 默认关闭，设置正阈值可记录同步启动耗时告警。
+
+完整示例和测试方法见 [EXECUTORS.md](EXECUTORS.md)。

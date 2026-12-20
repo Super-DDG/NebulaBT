@@ -23,6 +23,7 @@ namespace nebulabt {
 class LlmDecision;
 
 namespace detail {
+class BlockingAction;
 class BridgeNode;
 }
 
@@ -100,6 +101,8 @@ public:
 
 private:
   friend class detail::BridgeNode;
+  friend class detail::BlockingAction;
+  std::function<void()> cancel_work_;
   friend class LlmDecision;
   std::function<bool(std::chrono::milliseconds, std::function<void()>)> scheduleTimer_;
   std::function<void()> handoff_handler_;

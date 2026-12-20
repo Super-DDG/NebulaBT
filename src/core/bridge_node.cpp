@@ -163,7 +163,18 @@ BT::NodeStatus BridgeNode::onStart() {
       (ctx_ && ctx_->failures_) ? ctx_->failures_->size() : 0;
   BT::NodeStatus status = BT::NodeStatus::FAILURE;
   try {
+    const auto started = Scheduler::Clock::now();
     status = startAction();
+    const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        Scheduler::Clock::now() - started).count());
+    // Only the scheduler updates the high-water mark.
+    if (elapsed > core_->max_start_ms.load()) core_->max_start_ms.store(elapsed);
+    const auto threshold = core_->slow_start_ms.load();
+    if (threshold && elapsed >= threshold) {
+      ++core_->slow_starts;
+      core_->logf(LogLevel::Warn, "slow action start: " + fullPath() + " (" +
+                  std::to_string(elapsed) + " ms)");
+    }
   } catch (const std::exception& e) {
     ctx_->fail("ACTION_EXCEPTION", e.what());
     clearPending();

@@ -12,9 +12,13 @@ static_assert(runtime_version.substr(0, runtime_version.find('-')) == EXPECTED_P
 int main() {
   nebulabt::Engine engine;
   engine.onStateChanged([](const nebulabt::TaskTransition&) {});
+  auto pool = std::make_shared<nebulabt::ThreadPoolExecutor>(1, 4);
+  engine.registerBlockingAction("Background", pool, [](const nebulabt::WorkContext&) {
+    return nebulabt::WorkResult{};
+  });
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="4"><BehaviorTree ID="smoke">
-      <Sequence><Sleep msec="10"/><AlwaysSuccess/></Sequence>
+      <Sequence><Sleep msec="10"/><Background/></Sequence>
     </BehaviorTree></root>)");
   if (!task || task.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) {
     return 1;

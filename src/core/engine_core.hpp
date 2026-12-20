@@ -42,6 +42,9 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
 
   BT::BehaviorTreeFactory factory;
   Scheduler scheduler;
+  std::atomic<uint64_t> slow_start_ms{0};
+  std::atomic<uint64_t> slow_starts{0};
+  std::atomic<uint64_t> max_start_ms{0};
   std::shared_ptr<NebulaClock> clock;  // 真实/虚拟时钟(M6);watchdog/活动戳用
   std::mutex mu;
   // 树创建串行化:BT.CPP factory 内部持有共享 XMLParser(bt_factory.cpp

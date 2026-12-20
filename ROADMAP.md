@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.10.0-rc.1. CMake uses the numeric version 1.10.0.
+The current candidate is 1.11.0-rc.1. CMake uses the numeric version 1.11.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -33,3 +33,10 @@ A owns base. B requests base and camera at priority 5. C requests camera at
 priority 1. X requests audio. X should complete. Explain that B waits on A
 and C waits on B's reservation. After A releases, B and C should finish in
 order. Keep these diagnostics separate from future changes to fairness policy.
+
+## M03 regression covered by tests/test_executor.cpp
+
+Hold one worker behind a gate and fill its queue. Verify that unrelated trees
+finish, excess work fails immediately and canceled queue entries skip user
+code. Advance virtual time across a deadline, reuse a task ID and release
+the late worker. See [execution contracts](docs/EXECUTORS.md).

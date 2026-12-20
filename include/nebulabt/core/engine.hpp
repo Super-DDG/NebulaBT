@@ -10,6 +10,7 @@
 ///   task.explain();
 
 #include "nebulabt/core/clock.hpp"
+#include "nebulabt/core/executor.hpp"
 #include "nebulabt/core/pack.hpp"
 #include "nebulabt/core/task.hpp"
 #include "nebulabt/sdk/action.hpp"
@@ -76,6 +77,15 @@ public:
 
   /// Register an XML node tag and its runtime port declarations before loading trees.
   void registerAction(const std::string& registrationId, NebulaActionPtr action);
+
+  /// Run blocking work off the scheduler. A positive deadline includes queue time.
+  void registerBlockingAction(const std::string& name, std::shared_ptr<Executor> executor,
+                              BlockingWork work, BT::PortsList ports = {},
+                              std::chrono::milliseconds deadline = {});
+  /// Process-local wall-clock health metrics, including the current scheduler job.
+  SchedulerStats schedulerStats() const;
+  /// Configure synchronous action-start warnings. Zero disables warnings.
+  void setSlowActionThreshold(std::chrono::milliseconds threshold);
 
   /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
