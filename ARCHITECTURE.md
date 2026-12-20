@@ -17,6 +17,7 @@ EngineCore instance and do not introduce additional workers or public libraries.
 | Interact | bridge_node.cpp, signals.cpp | Bridge async actions and wake waiters on latest-value changes |
 | Persist | journal_host.cpp, journal_file.cpp | Sequence events, acknowledge durable writes and restore checkpoints |
 | Unwind | compensation.cpp | Run armed steps in reverse order on the failure path |
+| Lifecycle | lifecycle.cpp | Validate each edge, account for elapsed time and snapshot direct blockers |
 | Inspect | task.cpp, node_stats.cpp | Expose task handles, results and diagnostic snapshots |
 
 ## Concurrency contracts

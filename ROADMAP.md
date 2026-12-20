@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.9.0-rc.1. CMake uses the numeric version 1.9.0.
+The current candidate is 1.10.0-rc.1. CMake uses the numeric version 1.10.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ The current candidate is 1.9.0-rc.1. CMake uses the numeric version 1.9.0.
 4. Verify presets, static checks, installed consumer and a clean source tree.
 5. Review ARM64, sanitizers and compiler matrix results before publishing a tag.
 
-## M02 first regression
+## M02 regression covered by tests/test_lifecycle.cpp
 
 A owns base. B requests base and camera at priority 5. C requests camera at
 priority 1. X requests audio. X should complete. Explain that B waits on A

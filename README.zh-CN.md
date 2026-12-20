@@ -82,9 +82,21 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 
 升级行为见 [版本记录](CHANGELOG.md)，用法见 [使用文档](docs/USAGE.md)。
 
+## 任务为什么在等？
+
+```cpp
+for (const auto& task : engine.activeTasks()) {
+  std::cout << task.snapshot().dump(2) << "\n";
+}
+```
+
+相机即使空闲，也可能已被等待底盘的高优先级任务预约。顺着 `blocked_by`
+逐个查看直接阻塞者，结合 `waiting_for` 区分实际持有和排队预约。
+详见[生命周期诊断](docs/USAGE.md#lifecycle)。
+
 ## 状态
 
-默认配置注册 15 项 CTest，涵盖单测、并发压测、
+默认配置注册 16 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

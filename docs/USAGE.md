@@ -1073,3 +1073,26 @@ timer->start(10);           // 10ms 粒度足够(兜底 tick 默认 50ms)
   的用法,不会等待不存在的执行者
 - `NebulaCtx::scheduleTimer(delay, job)` 用户定时器同样经此驱动;虚拟时钟
   模式下随 `advanceTime` 推进,异步节点的等待在测试中零真实等待
+
+<a id="lifecycle"></a>
+
+## 任务生命周期诊断（1.10）
+
+`engine.activeTasks()` 返回按任务 ID 排序的活动句柄。每个 `task.snapshot()`
+独立采样，不投递行为树作业。空句柄返回 JSON null，拒绝原因见 `task.error()`。
+`explain()` 还会读取树和失败记录，树的采样时刻可能更晚。
+
+| 排查问题 | 查看字段 |
+| --- | --- |
+| 为什么相机空闲，任务仍在等 | `waiting_for` 的 RESOURCE_RESERVED 表示前序预约，RESOURCE_HELD 表示实际持有。顺着 `blocked_by` 查看直接阻塞者 |
+| 当前暂停能否自动恢复 | MANUAL_RESUME 表示需要人工恢复，RESOURCES 表示等待资源，HANDOFF 表示等待交接 |
+| 哪个任务发起抢占 | 暂停阶段的 `requested_by` 记录最初发起者 |
+| 信号是否到达 | `waiting_signals` 列出当前注册的信号键，不返回值。并行分支可能仍在推进 |
+| 时间花在哪里 | `elapsed_ms` 是总耗时，`state_ms` 是当前区间耗时，`durations_ms` 按状态累计，含当前区间。进入终态后冻结 |
+| 任务为何结束 | `outcome_code` 用于分类，`reason` 给出描述，节点失败码见 `failures()` |
+| 任务从何处提交 | `source` 为 TEXT、FILE 或 PACK，`recovered` 表示是否带恢复日志 |
+
+`engine.onStateChanged(callback)` 注册单个迁移观察者，传入空回调可取消订阅。
+观察者在调度线程发布状态并释放锁后同步执行，可调用 snapshot()。避免阻塞和等待任务。
+取消订阅不会中止已经捕获的回调，引用对象应覆盖引擎析构阶段。初始 QUEUED 不单独通知。
+详情见[状态迁移表和示例](LIFECYCLE.md)。

@@ -128,10 +128,15 @@ void testManualPauseAndCooperativeStop() {
   CHECK(run.pause());
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Pausing && device->stop_requests.at("run") == 1);
+  CHECK(run.snapshot()["wait_reason"] == "HANDOFF");
+  CHECK(run.snapshot()["requested_by"] == "operator");
+  engine.advanceTime(3);
   auto first = device->callbacks.at("run");
   first(NodeStatus::SUCCESS, {});
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Paused);
+  CHECK(run.snapshot()["wait_reason"] == "MANUAL_RESUME");
+  engine.advanceTime(4);
 
   auto other = engine.submitFromText(deviceTree, spec("other", 0, {"base"}));
   CHECK(other);
@@ -140,6 +145,9 @@ void testManualPauseAndCooperativeStop() {
   CHECK(run.resume());
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Paused);
+  CHECK(run.snapshot()["wait_reason"] == "RESOURCES");
+  CHECK(run.snapshot()["blocked_by"].at(0) == "other");
+  engine.advanceTime(5);
   device->callbacks.at("other")(NodeStatus::SUCCESS, {});
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Running);
@@ -148,6 +156,8 @@ void testManualPauseAndCooperativeStop() {
   CHECK(run.cancel());
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Stopping && device->stop_requests.at("run") == 2);
+  CHECK(run.snapshot()["wait_reason"] == "HANDOFF");
+  engine.advanceTime(6);
   auto waiting = engine.submitFromText(instantTree, spec("after", 10, {"base"}));
   engine.advanceTime(0);
   CHECK(waiting.state() == TaskState::Queued);
@@ -158,6 +168,8 @@ void testManualPauseAndCooperativeStop() {
   second(NodeStatus::SUCCESS, {});
   engine.advanceTime(0);
   CHECK(run.state() == TaskState::Canceled);
+  const auto times = run.snapshot().at("durations_ms");
+  CHECK(times["PAUSING"] == 3 && times["PAUSED"] == 9 && times["STOPPING"] == 6);
   CHECK(waiting.state() == TaskState::Succeeded);
 }
 
@@ -182,6 +194,7 @@ void testPreemptionNeedsAllOwners() {
   device->callbacks.at("camera")(NodeStatus::SUCCESS, {});
   engine.advanceTime(0);
   CHECK(a.state() == TaskState::Pausing && winner.state() == TaskState::Queued);
+  CHECK(a.snapshot()["requested_by"] == "both");
   CHECK(device->stop_requests.at("base") == 1);
   device->callbacks.at("base")(NodeStatus::SUCCESS, {});
   engine.advanceTime(0);
@@ -241,6 +254,7 @@ void testPausedTimeoutReacquiresForCompensation() {
   auto other = engine.submitFromText(deviceTree, spec("other", 0, {"base"}));
   engine.advanceTime(20);
   CHECK(run.state() == TaskState::Stopping && other.state() == TaskState::Running);
+  CHECK(run.snapshot()["wait_reason"] == "RESOURCES");
   CHECK(compensated->calls == 0);
   CHECK(!run.cancel());
   device->callbacks.at("other")(NodeStatus::SUCCESS, {});
@@ -271,6 +285,7 @@ void testUnsafeYieldPlacementAndShutdown() {
     CHECK(owner.state() == TaskState::Running && queued.state() == TaskState::Queued);
   }
   CHECK(owner.state() == TaskState::Canceled && queued.state() == TaskState::Canceled);
+  CHECK(owner.snapshot()["outcome_code"] == "ENGINE_SHUTDOWN");
   CHECK(device->starts == std::vector<std::string>({"unsafe"}));
 }
 

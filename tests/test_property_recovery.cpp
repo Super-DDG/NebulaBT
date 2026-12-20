@@ -21,6 +21,8 @@
 #include <cstdio>
 #include <iostream>
 #include <memory>
+#include <mutex>
+#include <deque>
 #include <random>
 #include <string>
 #include <vector>
@@ -44,23 +46,45 @@ struct Ledger {
   std::atomic<int> b{0};
 };
 
+// Completing A can schedule B immediately, before the driver checks the queue again.
+// Remove one callback under the lock and invoke it only after releasing the lock.
+class PendingSteps {
+public:
+  void push(const Done& done) {
+    std::lock_guard<std::mutex> lock(mu_);
+    queue_.push_back(done);
+  }
+
+  Done take(std::mt19937* rng = nullptr) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (queue_.empty() || (rng && (*rng)() % 2 != 0)) return {};
+    Done done = std::move(queue_.front());
+    queue_.pop_front();
+    return done;
+  }
+
+private:
+  std::mutex mu_;
+  std::deque<Done> queue_;
+};
+
 // 异步副作用动作:start 即执行副作用,done 交给测试驱动器择机完成
 class AsyncStep : public NebulaAction {
 public:
-  AsyncStep(std::atomic<int>* effect, std::vector<Done>* pending)
+  AsyncStep(std::atomic<int>* effect, PendingSteps* pending)
     : effect_(effect), pending_(pending) {}
 
   BT::PortsList providedPorts() const override { return {}; }
 
   NodeStatus start(NebulaCtx&, const Done& done) override {
     effect_->fetch_add(1);
-    pending_->push_back(done);
+    pending_->push(done);
     return NodeStatus::RUNNING;
   }
 
 private:
   std::atomic<int>* effect_;
-  std::vector<Done>* pending_;
+  PendingSteps* pending_;
 };
 
 class AlwaysOk : public NebulaAction {
@@ -123,7 +147,6 @@ int main() {
   for (int round = 0; round < kRounds; ++round) {
     std::remove(journalPath.c_str());
     Ledger ledger;
-    std::vector<Done> pending;
     const int tailFailFirst = static_cast<int>(rng() % 3);
     auto tail = testkit::flaky(std::make_shared<AlwaysOk>(), tailFailFirst);
 
@@ -147,6 +170,7 @@ int main() {
         CHECK(journal.open(journalPath, /*append=*/run > 0,
                            JournalFsync::PerEvent, &err));
 
+        PendingSteps pending;  // Outlives this run only, including scheduler shutdown.
         Engine engine(std::make_shared<VirtualClock>());
         engine.registerAction("StepA",
                               std::make_shared<AsyncStep>(&ledger.a, &pending));
@@ -171,16 +195,8 @@ int main() {
           // "不完成"会让 8 轮毫无进展而耗尽(CI DIAG round 16 实证)。
           // 单调进展使耗尽在结构上不可能;"带着未完成在途动作崩溃"
           // 的多样性由后续 rng 保留
-          if (!pending.empty()) {
-            auto done = pending.front();
-            pending.erase(pending.begin());
-            done(NodeStatus::SUCCESS, {});
-          }
-          while (!pending.empty() && (rng() % 2) == 0) {
-            auto done = pending.front();
-            pending.erase(pending.begin());
-            done(NodeStatus::SUCCESS, {});
-          }
+          if (auto done = pending.take()) done(NodeStatus::SUCCESS, {});
+          while (auto done = pending.take(&rng)) done(NodeStatus::SUCCESS, {});
           if (task.waitFor(std::chrono::milliseconds(0)) !=
               TaskState::Running) {
             break;
@@ -193,8 +209,6 @@ int main() {
         succeeded = task.waitFor(std::chrono::milliseconds(settleMs)) ==
                     TaskState::Succeeded;
       }  // 引擎析构:任务未终态则取消 = 模拟崩溃
-
-      pending.clear();  // 丢弃悬挂的 done(它们持有已析构引擎的 core)
 
       // 核心不变量:
       //   1) 检查点已在恢复输入中完成 => 该段副作用本轮绝不再执行(= 0)

@@ -56,6 +56,7 @@ struct EngineLimits {
 class Engine {
 public:
   /// 任务终态回调(在调度线程执行,应当快速返回)
+  using StateCallback = std::function<void(const TaskTransition&)>;
   using FinishedCallback = std::function<void(TaskHandle)>;
   using LogCallback = std::function<void(LogLevel, const std::string&)>;
   /// journal 事件回调，统一在调度线程串行执行。
@@ -107,6 +108,13 @@ public:
   /// 数据流检查。返回错误列表(空 = 通过)。`nebula validate` CLI 的后端。
   std::vector<std::string> validate(const std::string& xmlText,
                                     const nlohmann::json& schema = {});
+
+  /// Copy active handles in task ID order. Each handle remains valid after completion.
+  std::vector<TaskHandle> activeTasks() const;
+
+  /// Replace the lifecycle observer. Runs on the scheduler outside engine locks.
+  /// Keep callbacks short and never wait for another task. Pass {} to unsubscribe.
+  void onStateChanged(StateCallback cb);
 
   void onFinished(FinishedCallback cb);
 
@@ -170,7 +178,7 @@ public:
 private:
   TaskHandle submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                         const std::string& packName = {},
-                        const std::string& packVersion = {});
+                        const std::string& packVersion = {}, bool fromFile = false);
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec,
                             const std::string& packName,
                             const std::string& packVersion);

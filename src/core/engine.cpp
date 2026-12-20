@@ -105,12 +105,12 @@ private:
       std::lock_guard<std::mutex> lock(core_->mu);
       const auto it = core_->signals.find(key_);
       if (it != core_->signals.end() && (!expected_ || *expected_ == it->second)) value = it->second;
+      if (!value) {
+        task->signal_waits.insert_or_assign(this, key_);
+        return BT::NodeStatus::RUNNING;
+      }
+      task->signal_waits.erase(this);
     }
-    if (!value) {
-      task->signal_waits.insert_or_assign(this, key_);
-      return BT::NodeStatus::RUNNING;
-    }
-    task->signal_waits.erase(this);
     if (config().output_ports.count("value")) {
       if (auto output = setOutput("value", *value); !output) throw BT::RuntimeError(output.error());
     }
@@ -122,7 +122,10 @@ private:
   }
 
   void onHalted() override {
-    if (auto task = task_.lock()) task->signal_waits.erase(this);
+    if (auto task = task_.lock()) {
+      std::lock_guard<std::mutex> lock(core_->mu);
+      task->signal_waits.erase(this);
+    }
   }
 
   EngineCore* core_;
@@ -302,7 +305,7 @@ TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec,
     return TaskHandle("validation failed (" + std::to_string(errors.size()) +
                       " error(s), first: " + errors.front() + ")");
   }
-  return submitTree(std::move(tree), std::move(spec), packName, packVersion);
+  return submitTree(std::move(tree), std::move(spec), packName, packVersion, true);
 }
 
 std::vector<Engine::TaskTypeInfo> Engine::loadedTaskTypes() const {
@@ -589,7 +592,7 @@ void Engine::setWatchdog(std::chrono::milliseconds interval,
 
 TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
-                              const std::string& packVersion) {
+                              const std::string& packVersion, bool fromFile) {
   std::optional<std::pair<std::string, size_t>> inheritedInfo;
   if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
   if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
@@ -642,12 +645,13 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
   ctx->compensation_timeout_ms = spec.compensation_timeout_ms;
   ctx->trace_nodes = spec.trace_nodes;
   ctx->node_stats->trace_enabled = spec.trace_nodes;
-  ctx->submitted_ms = core_->clock->nowMs();
+  ctx->submitted_ms = ctx->entered_ms = core_->clock->nowMs();
   ctx->native_polling = detail::needsNativeWakePolling(*tree);
   // Legacy logs have no lineage. Keep compatibility when extending one,
   // including when a restart was interrupted before re-emitting its checkpoints.
   ctx->recovery_id = spec.resume_journal.empty() ? detail::generateTaskId()
                                                  : source.recoveryId;
+  ctx->from_file = fromFile;
   ctx->pack_name = packName;
   ctx->pack_version = packVersion;
   ctx->tree = tree;
@@ -793,6 +797,25 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     return TaskHandle(rejectReason);
   }
   return TaskHandle(ctx, core_);
+}
+
+std::vector<TaskHandle> Engine::activeTasks() const {
+  std::vector<TaskHandle> handles;
+  {
+    std::lock_guard<std::mutex> lock(core_->mu);
+    handles.reserve(core_->active.size());
+    for (const auto& entry : core_->active) handles.push_back(TaskHandle(entry.second, core_));
+  }
+  std::sort(handles.begin(), handles.end(), [](const TaskHandle& a, const TaskHandle& b) {
+    return a.taskId() < b.taskId();
+  });
+  return handles;
+}
+
+void Engine::onStateChanged(StateCallback cb) {
+  auto replacement = cb ? std::make_shared<const StateCallback>(std::move(cb)) : nullptr;
+  std::lock_guard<std::mutex> lock(core_->mu);
+  core_->state_callback.swap(replacement);
 }
 
 void Engine::onFinished(FinishedCallback cb) {

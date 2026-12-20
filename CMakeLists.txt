@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.9.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.10.0 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -107,6 +107,7 @@ add_library(nebulabt
   src/core/manifest_io.cpp
   src/core/nebula_ctx.cpp
   src/core/task.cpp
+  src/core/lifecycle.cpp
   src/core/tree_check.cpp
   src/nodes/checkpoint.cpp
   src/nodes/compensable.cpp

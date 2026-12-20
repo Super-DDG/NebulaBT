@@ -107,7 +107,7 @@ void EngineCore::tickTask(const std::shared_ptr<TaskContext>& ctx) {
   const bool starting = previous == TaskState::Queued || previous == TaskState::Paused;
   if (starting && ctx->cancel_pending.load()) return;
   if (starting) {
-    ctx->state.store(TaskState::Running);
+    transition(*ctx, TaskState::Running, previous == TaskState::Queued ? "started" : "resumed");
     ctx->activity->store(static_cast<int64_t>(clock->nowMs()));
     ctx->watchdog_fired.store(false);
     appendJournal(ctx, previous == TaskState::Queued ? "started" : "resumed",
@@ -131,6 +131,7 @@ void EngineCore::tickTask(const std::shared_ptr<TaskContext>& ctx) {
     fr.timestamp = nowTimestamp();
     ctx->failures->add(std::move(fr));
     logf(LogLevel::Error, "task " + id + " tick exception: " + e.what());
+    ctx->stop_code = "EXCEPTION";
     finishTask(ctx, TaskState::Failed, e.what());
     return;
   }
@@ -271,7 +272,7 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
       ctx->compensation_reason = reason;
       recordSubmitted(ctx);
       haltTaskTree(ctx);
-      ctx->state.store(TaskState::Compensating);
+      transition(*ctx, TaskState::Compensating, reason);
       if (ctx->native_polling) {
         ctx->compensation_poll_timer = scheduler.schedule({std::chrono::milliseconds(5),
             [this, ctx] {
@@ -345,14 +346,16 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
   logf(LogLevel::Info, "task " + ctx->task_id + " " + toString(st) +
                            (reason.empty() ? "" : " (" + reason + ")"));
 
+  Notification notify;
   {
     std::lock_guard<std::mutex> lk(mu);
     active.erase(ctx->task_id);
     releaseTaskReservation(ctx);
     std::lock_guard<std::mutex> waitLock(ctx->wait_mu);
-    ctx->state.store(st);
+    notify = transitionLocked(*ctx, st, reason);
   }
   ctx->wait_cv.notify_all();
+  if (notify) notify();
   dispatchResourceQueue();
 
   Engine::FinishedCallback cb;
@@ -426,6 +429,7 @@ void EngineCore::checkWatchdog(const std::shared_ptr<TaskContext>& ctx,
     fr.message = why;
     fr.timestamp = nowTimestamp();
     ctx->failures->add(std::move(fr));
+    ctx->stop_code = "TASK_WATCHDOG";
     stopTask(ctx, TaskState::Failed, "task watchdog");
   }
 }
@@ -441,6 +445,7 @@ void EngineCore::timeoutTask(const std::shared_ptr<TaskContext>& ctx,
   fr.message = "task exceeded " + std::to_string(timeoutMs) + " ms";
   fr.timestamp = nowTimestamp();
   ctx->failures->add(std::move(fr));
+  ctx->stop_code = "TASK_TIMEOUT";
   stopTask(ctx, TaskState::Failed, "task timeout");
 }
 

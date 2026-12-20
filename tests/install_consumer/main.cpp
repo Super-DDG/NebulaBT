@@ -11,6 +11,7 @@ static_assert(runtime_version.substr(0, runtime_version.find('-')) == EXPECTED_P
 
 int main() {
   nebulabt::Engine engine;
+  engine.onStateChanged([](const nebulabt::TaskTransition&) {});
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="4"><BehaviorTree ID="smoke">
       <Sequence><Sleep msec="10"/><AlwaysSuccess/></Sequence>
@@ -18,5 +19,6 @@ int main() {
   if (!task || task.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) {
     return 1;
   }
+  if (!engine.activeTasks().empty() || task.snapshot().at("outcome_code") != "SUCCESS") return 2;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

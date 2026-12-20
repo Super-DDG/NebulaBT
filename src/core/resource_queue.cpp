@@ -4,12 +4,15 @@
 #include <set>
 
 namespace nebulabt::detail {
-namespace {
-
-auto queueKey(const TaskContext& ctx) {
+std::pair<int64_t, uint64_t> EngineCore::queueKey(const TaskContext& ctx) {
   return std::make_pair(-static_cast<int64_t>(ctx.priority), ctx.admission_order);
 }
 
+bool EngineCore::claimsResources(const TaskContext& ctx) {
+  return !ctx.finished.load() && (!ctx.cancel_pending.load() || ctx.stop_after_reacquire);
+}
+
+namespace {
 bool overlaps(const std::vector<std::string>& first,
               const std::vector<std::string>& second) {
   return std::any_of(first.begin(), first.end(), [&](const auto& resource) {
@@ -66,8 +69,7 @@ void EngineCore::dispatchResourceQueue() {
     std::set<std::string> claimed;
     for (auto it = resource_waiters.begin(); it != resource_waiters.end();) {
       const auto& candidate = it->second;
-      if (candidate->finished.load() ||
-          (candidate->cancel_pending.load() && !candidate->stop_after_reacquire)) {
+      if (!claimsResources(*candidate)) {
         ++it;
         continue;
       }
@@ -131,7 +133,14 @@ void EngineCore::notifyHandoff(const std::shared_ptr<TaskContext>& ctx) {
 void EngineCore::beginPause(const std::shared_ptr<TaskContext>& ctx,
                             const std::string& requestedBy) {
   if (ctx->state.load() != TaskState::Running || ctx->finished.load()) return;
-  ctx->state.store(TaskState::Pausing);
+  Notification notify;
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    ctx->requested_by = requestedBy;
+    notify = transitionLocked(*ctx, TaskState::Pausing,
+                              ctx->manual_pause.load() ? "manual pause" : "preempted");
+  }
+  if (notify) notify();
   appendJournal(ctx, "handoff_requested", {{"requested_by", requestedBy}});
   notifyHandoff(ctx);
 }
@@ -186,14 +195,16 @@ void EngineCore::onYield(const std::shared_ptr<TaskContext>& ctx) {
     return;
   }
 
+  Notification notify;
   // The tree is suspended exactly at YieldPoint, with all control and blackboard
   // state intact. Only the lease is relinquished.
   {
     std::lock_guard<std::mutex> lock(mu);
     releaseTaskReservation(ctx);
-    ctx->state.store(TaskState::Paused);
+    notify = transitionLocked(*ctx, TaskState::Paused, ctx->state_reason);
     if (!ctx->manual_pause.load()) resource_waiters.emplace(queueKey(*ctx), ctx);
   }
+  if (notify) notify();
   appendJournal(ctx, "paused", {{"yield_point", ctx->yield_point}});
   dispatchResourceQueue();
 }
@@ -209,6 +220,7 @@ void EngineCore::stopTask(const std::shared_ptr<TaskContext>& ctx, TaskState res
   // running compensation without resuming the interrupted branch.
   if (state == TaskState::Paused && result == TaskState::Failed &&
       !ctx->runnable.load() && !ctx->resources.empty()) {
+    Notification notify;
     {
       std::lock_guard<std::mutex> lock(mu);
       if (saga_stacks.count(ctx->task_id)) {
@@ -217,9 +229,10 @@ void EngineCore::stopTask(const std::shared_ptr<TaskContext>& ctx, TaskState res
         ctx->stop_after_reacquire = true;
         ctx->manual_pause.store(false);
         resource_waiters.emplace(queueKey(*ctx), ctx);
-        ctx->state.store(TaskState::Stopping);
+        notify = transitionLocked(*ctx, TaskState::Stopping, reason);
       }
     }
+    if (notify) notify();
     if (ctx->stop_after_reacquire) {
       appendJournal(ctx, "stop_requested", {{"reason", reason}, {"result", toString(result)},
                                              {"waiting_for_resources", true}});
@@ -234,7 +247,7 @@ void EngineCore::stopTask(const std::shared_ptr<TaskContext>& ctx, TaskState res
   }
   ctx->stop_result = result;
   ctx->stop_reason = reason;
-  ctx->state.store(TaskState::Stopping);
+  transition(*ctx, TaskState::Stopping, reason);
   appendJournal(ctx, "stop_requested", {{"reason", reason}, {"result", toString(result)}});
   notifyHandoff(ctx);
 }
@@ -249,6 +262,7 @@ void EngineCore::prepareShutdown() {
   scheduler.postInternal([this, tasks = std::move(tasks)] {
     for (const auto& ctx : tasks) {
       try {
+        ctx->stop_code = "ENGINE_SHUTDOWN";
         finishTask(ctx, TaskState::Canceled, "engine destroyed");
       } catch (const std::exception& error) {
         logf(LogLevel::Error, "task cleanup failed: " + std::string(error.what()));

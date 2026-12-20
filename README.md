@@ -203,9 +203,23 @@ recovery, with exact pack version preflight and runtime rollback APIs.
 
 See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
 
+## Why is a task waiting?
+
+```cpp
+for (const auto& task : engine.activeTasks()) {
+  auto info = task.snapshot();
+  std::cout << info.dump(2) << "\n";
+}
+```
+
+A camera may be free but reserved for an earlier task waiting on the base.
+Follow the direct IDs in `blocked_by` to find that task. Each snapshot is
+independent. Use [lifecycle diagnostics](docs/LIFECYCLE.md) for timing,
+observers and the difference between a lease and a reservation.
+
 ## Status
 
-The default configuration registers 15 CTest cases for unit tests, concurrency
+The default configuration registers 16 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

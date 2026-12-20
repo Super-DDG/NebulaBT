@@ -65,3 +65,8 @@ add_executable(nebulabt_qt_macro test_qt_macro.cpp)
 target_link_libraries(nebulabt_qt_macro PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_qt_macro COMMAND nebulabt_qt_macro)
 set_tests_properties(nebulabt_qt_macro PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_lifecycle test_lifecycle.cpp)
+target_link_libraries(nebulabt_lifecycle PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_lifecycle COMMAND nebulabt_lifecycle)
+set_tests_properties(nebulabt_lifecycle PROPERTIES TIMEOUT 30)

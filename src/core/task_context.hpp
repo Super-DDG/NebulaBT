@@ -10,6 +10,7 @@
 #include <behaviortree_cpp/basic_types.h>
 #include <behaviortree_cpp/contrib/json.hpp>
 #include <atomic>
+#include <array>
 #include <condition_variable>
 #include <functional>
 #include <map>
@@ -79,6 +80,7 @@ struct TaskContext {
   TaskState stop_result = TaskState::Canceled;
   bool stop_after_reacquire = false;
   std::map<const BridgeNode*, std::function<void()>> handoff_handlers;
+  bool from_file = false;
   bool resumed = false;
   bool submission_persisted = false;
   bool trace_nodes = false;
@@ -88,6 +90,14 @@ struct TaskContext {
   size_t inherited_keys = 0;
   uint64_t journal_sequence = 0;
   uint64_t submitted_ms = 0;
+  // Protected by EngineCore::mu. Durations exclude the current open interval.
+  uint64_t entered_ms = 0;
+  std::array<uint64_t, static_cast<size_t>(TaskState::Compensating) + 1> durations{};
+  std::string state_reason;
+  std::string requested_by;
+  std::string outcome_code;
+  std::string stop_code;  // Scheduler only, retained through async compensation.
+
   uint64_t compensation_timeout_ms = 0;
   std::string compensation_reason;
   bool compensation_step_active = false;

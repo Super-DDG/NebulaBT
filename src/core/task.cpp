@@ -121,19 +121,7 @@ nlohmann::json TaskHandle::explain(bool include_blackboard) const {
   if (!ctx_) {
     return nlohmann::json();
   }
-  nlohmann::json j;
-  j["task_id"] = ctx_->task_id;
-  j["task_type"] = ctx_->task_type;
-  if (!ctx_->pack_name.empty()) {
-    j["pack"] = ctx_->pack_name;
-    j["pack_version"] = ctx_->pack_version;
-  }
-  j["state"] = toString(ctx_->state.load());
-  if (!ctx_->resources.empty()) {
-    j["resources"] = ctx_->resources;
-    j["holds_resources"] = ctx_->runnable.load();
-    j["priority"] = ctx_->priority;
-  }
+  auto j = snapshot();
 
   // 树遍历无锁,与 tick 并发读 BT.CPP 内部状态不安全:
   // 终态后直接遍历;RUNNING 中向调度线程投递快照 job,在 tick 线程

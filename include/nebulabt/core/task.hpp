@@ -5,6 +5,7 @@
 #include "nebulabt/core/journal.hpp"
 #include <behaviortree_cpp/contrib/json.hpp>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,6 +20,15 @@ struct EngineCore;
 /// 注意拼写:这里用过去式 Succeeded/Failed/Canceled,
 /// 而 BT::NodeStatus 是 SUCCESS/FAILURE(现在式)——写断言时别混用
 enum class TaskState { Queued, Running, Succeeded, Failed, Canceled, Pausing, Paused, Stopping, Compensating };
+
+/// A published lifecycle edge. Time is relative to submission on the engine clock.
+struct TaskTransition {
+  std::string task_id;
+  TaskState from;
+  TaskState to;
+  uint64_t elapsed_ms;
+  std::string reason;
+};
 
 /// Admission policy when a requested resource is in use or has a queued claimant.
 enum class ResourcePolicy { Reject, Queue, Preempt };
@@ -123,6 +133,10 @@ public:
 
   /// 任务事件日志快照(可整体作为新任务的 resume_journal)
   std::vector<JournalEvent> journal() const;
+
+  /// Read lifecycle, timings and direct blockers without posting a tree job.
+  /// Returns JSON null for an empty handle. Terminal timings are frozen.
+  nlohmann::json snapshot() const;
 
   /// 执行报告:树形结构 + 各节点状态 + 失败记录。
   /// include_blackboard = true 时附带 "blackboard" 对象(键 -> 当前值,

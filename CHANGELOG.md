@@ -3,6 +3,15 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.10.0-rc.1] - Unreleased
+
+- Added TaskHandle::snapshot(), Engine::activeTasks() and Engine::onStateChanged().
+  TaskHandle::explain() includes the snapshot alongside its existing tree and failures.
+- Centralized lifecycle transitions and per-state accounting using the engine clock.
+- Distinguished resource holders from prior claimants without changing admission policy.
+- Synchronized pending callbacks in the recovery property test after a TSan report.
+- See [diagnostics](docs/LIFECYCLE.md) for JSON fields and observer lifetime.
+
 ## [1.9.0-rc.1] - Unreleased
 
 - Fresh builds default to Groot2 OFF. Install ZeroMQ development files and set

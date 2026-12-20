@@ -51,6 +51,11 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   std::unordered_map<std::string, std::shared_ptr<TaskContext>> active;
   std::vector<std::shared_ptr<const PackEntry>> packs;  // mu 保护
   Canary canary;                 // mu 保护
+  std::shared_ptr<const Engine::StateCallback> state_callback;
+  // Invoke the returned observer only after releasing mu and wait_mu.
+  using Notification = std::function<void()>;
+  Notification transitionLocked(TaskContext& ctx, TaskState next, const std::string& reason);
+  void transition(TaskContext& ctx, TaskState next, const std::string& reason);
   Engine::FinishedCallback on_finished;  // mu 保护
   Engine::DurableJournalSink durable_journal_sink;
   std::map<std::string, nlohmann::json> signals;
@@ -173,6 +178,8 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   void prepareShutdown();
   std::string reserveTask(const std::shared_ptr<TaskContext>& ctx); // mu held
   void releaseTaskReservation(const std::shared_ptr<TaskContext>& ctx); // mu held
+  static std::pair<int64_t, uint64_t> queueKey(const TaskContext& ctx);
+  static bool claimsResources(const TaskContext& ctx);
   void dispatchResourceQueue();
   void notifyHandoff(const std::shared_ptr<TaskContext>& ctx);
   bool yieldAt(const std::string& taskId, const std::string& nodeName);
