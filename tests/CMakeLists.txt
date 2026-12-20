@@ -75,3 +75,8 @@ add_executable(nebulabt_executor test_executor.cpp)
 target_link_libraries(nebulabt_executor PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_executor COMMAND nebulabt_executor)
 set_tests_properties(nebulabt_executor PROPERTIES TIMEOUT 60)
+
+add_executable(nebulabt_resource_policy test_resource_policy.cpp)
+target_link_libraries(nebulabt_resource_policy PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_resource_policy COMMAND nebulabt_resource_policy)
+set_tests_properties(nebulabt_resource_policy PROPERTIES TIMEOUT 45)

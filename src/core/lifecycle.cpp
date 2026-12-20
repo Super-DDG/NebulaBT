@@ -18,7 +18,8 @@ bool allowed(S from, S to) {
   case S::Queued:
     return to == S::Running;
   case S::Running:
-    return to == S::Pausing || to == S::Stopping || to == S::Succeeded || to == S::Compensating;
+    return to == S::Queued || to == S::Pausing || to == S::Stopping || to == S::Succeeded ||
+           to == S::Compensating;
   case S::Pausing:
     return to == S::Paused || to == S::Stopping || to == S::Succeeded || to == S::Compensating;
   case S::Paused:
@@ -30,43 +31,6 @@ bool allowed(S from, S to) {
   }
 }
 
-struct Blocker {
-  std::string resource;
-  std::string task;
-  const char* reason;
-};
-
-// Match dispatchResourceQueue: even a blocked earlier waiter claims its whole set.
-// Report the first claim on each resource so clients can follow direct dependencies.
-std::vector<Blocker> blockersLocked(const detail::EngineCore& core,
-                                    const detail::TaskContext& ctx) {
-  std::vector<Blocker> result;
-  auto self = core.resource_waiters.find(core.queueKey(ctx));
-  if (self == core.resource_waiters.end() || self->second.get() != &ctx)
-    return result;
-  for (const auto& resource : ctx.resources) {
-    bool claimed = false;
-    for (auto it = core.resource_waiters.begin(); it != self; ++it) {
-      const auto& prior = *it->second;
-      if (!core.claimsResources(prior))
-        continue;
-      if (std::binary_search(prior.resources.begin(), prior.resources.end(), resource)) {
-        result.push_back({resource, prior.task_id, "RESOURCE_RESERVED"});
-        claimed = true;
-        break;
-      }
-    }
-    if (claimed)
-      continue;
-    for (const auto& [id, held] : core.task_resources) {
-      if (std::binary_search(held.begin(), held.end(), resource)) {
-        result.push_back({resource, id, "RESOURCE_HELD"});
-        break;
-      }
-    }
-  }
-  return result;
-}
 } // namespace
 
 namespace detail {
@@ -120,7 +84,11 @@ Json TaskHandle::snapshot() const {
   if (!ctx_ || !core_)
     return nullptr;
   const auto& ctx = *ctx_;
-  std::vector<Blocker> blockers;
+  std::vector<detail::EngineCore::Blocker> blockers;
+  std::vector<std::string> resources;
+  std::string phase;
+  bool delayed;
+  int64_t effective;
   std::set<std::string> signals;
   std::string reason, requester, outcome;
   S state;
@@ -130,6 +98,10 @@ Json TaskHandle::snapshot() const {
   {
     std::lock_guard<std::mutex> lock(core_->mu);
     state = ctx.state.load();
+    resources = ctx.resources;
+    phase = ctx.phase;
+    delayed = ctx.delayed;
+    effective = core_->effectivePriority(ctx, core_->clock->nowMs());
     held = !ctx.resources.empty() && ctx.runnable.load();
     manual = ctx.manual_pause.load();
     cancel = ctx.cancel_pending.load();
@@ -143,7 +115,7 @@ Json TaskHandle::snapshot() const {
     outcome = ctx.outcome_code;
     if (!isTerminal(state)) {
       if (!ctx.runnable.load())
-        blockers = blockersLocked(*core_, ctx);
+        blockers = core_->blockersLocked(ctx);
       for (const auto& entry : ctx.signal_waits)
         signals.insert(entry.second);
     }
@@ -151,7 +123,8 @@ Json TaskHandle::snapshot() const {
   Json waits = Json::array();
   std::set<std::string> ids;
   for (const auto& b : blockers) {
-    ids.insert(b.task);
+    if (!b.task.empty())
+      ids.insert(b.task);
     waits.push_back({{"resource", b.resource}, {"blocked_by", b.task}, {"reason", b.reason}});
   }
   std::string wait = "NONE";
@@ -160,6 +133,8 @@ Json TaskHandle::snapshot() const {
       wait = "CANCEL_PENDING";
     else if (state == S::Paused && manual)
       wait = "MANUAL_RESUME";
+    else if (delayed)
+      wait = "DELAY";
     else if (!blockers.empty())
       wait = "RESOURCES";
     else if (state == S::Queued || state == S::Paused)
@@ -178,10 +153,15 @@ Json TaskHandle::snapshot() const {
       times[toString(phase)] = durations[i];
   }
   Json j = {{"task_id", ctx.task_id},     {"task_type", ctx.task_type}, {"state", toString(state)},
-            {"priority", ctx.priority},   {"resources", ctx.resources}, {"holds_resources", held},
+            {"priority", ctx.priority},   {"resources", resources},     {"holds_resources", held},
             {"elapsed_ms", elapsed},      {"state_ms", current},        {"durations_ms", times},
             {"wait_reason", wait},        {"waiting_for", waits},       {"blocked_by", ids},
             {"waiting_signals", signals}, {"reason", reason},           {"outcome_code", outcome}};
+  j["effective_priority"] = effective;
+  if (!phase.empty())
+    j["phase"] = phase;
+  if (ctx.deadline_at)
+    j["deadline_ms"] = ctx.deadline_at - ctx.submitted_ms;
   j["source"] = !ctx.pack_name.empty() ? "PACK" : (ctx.from_file ? "FILE" : "TEXT");
   j["recovered"] = ctx.resumed;
   if (!ctx.inherited_from.empty())

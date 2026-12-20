@@ -82,6 +82,11 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 
 升级行为见 [版本记录](CHANGELOG.md)，用法见 [使用文档](docs/USAGE.md)。
 
+## 多个任务如何共享设备和算力？
+
+[资源调度指南](docs/USAGE.md#m04-scheduling)介绍读共享、容量配额、优先级老化和阶段切换。
+使用 `engine.resourceSnapshot()` 检查资源占用和队列。默认保留原有的严格预约策略。
+
 ## 阻塞调用怎么处理？
 
 使用 [registerBlockingAction](docs/USAGE.md#m03-executors) 将可能阻塞的操作交给有界线程池。
@@ -101,7 +106,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 17 项 CTest，涵盖单测、并发压测、
+默认配置注册 18 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

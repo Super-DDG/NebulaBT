@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.11.0-rc.1. CMake uses the numeric version 1.11.0.
+The current candidate is 1.12.0-rc.1. CMake uses the numeric version 1.12.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |

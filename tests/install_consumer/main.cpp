@@ -11,6 +11,11 @@ static_assert(runtime_version.substr(0, runtime_version.find('-')) == EXPECTED_P
 
 int main() {
   nebulabt::Engine engine;
+  nebulabt::SchedulingOptions limits;
+  limits.capacities["io"] = 2;
+  if (!engine.configureScheduling(limits)) return 3;
+  nebulabt::TaskSpec spec;
+  spec.requests = {{"io", nebulabt::ResourceMode::Capacity, 1}};
   engine.onStateChanged([](const nebulabt::TaskTransition&) {});
   auto pool = std::make_shared<nebulabt::ThreadPoolExecutor>(1, 4);
   engine.registerBlockingAction("Background", pool, [](const nebulabt::WorkContext&) {
@@ -19,10 +24,11 @@ int main() {
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="4"><BehaviorTree ID="smoke">
       <Sequence><Sleep msec="10"/><Background/></Sequence>
-    </BehaviorTree></root>)");
+    </BehaviorTree></root>)", spec);
   if (!task || task.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) {
     return 1;
   }
   if (!engine.activeTasks().empty() || task.snapshot().at("outcome_code") != "SUCCESS") return 2;
+  if (engine.resourceSnapshot()["resources"]["io"]["used_units"] != 0) return 4;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

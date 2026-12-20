@@ -75,6 +75,33 @@ private:
   EngineCore* core_;
 };
 
+class ResourcePhaseNode final : public BT::StatefulActionNode {
+public:
+  ResourcePhaseNode(const std::string& name, const BT::NodeConfig& config, EngineCore* core)
+      : BT::StatefulActionNode(name, config), core_(core) {}
+  static BT::PortsList providedPorts() { return {BT::InputPort<std::string>("phase")}; }
+private:
+  BT::NodeStatus onStart() override {
+    std::string id;
+    (void)config().blackboard->get("@task_id", id);
+    const auto task = core_->findTask(id);
+    const auto phase = getInput<std::string>("phase").value_or("");
+    if (!task || !task->phases.count(phase)) return BT::NodeStatus::FAILURE;
+    task_ = task;
+    task->next_phase = phase;
+    return BT::NodeStatus::RUNNING;
+  }
+  BT::NodeStatus onRunning() override {
+    // BT.CPP may deliver a wakeup before the outer tick returns to the scheduler.
+    const auto task = task_.lock();
+    if (!task) return BT::NodeStatus::FAILURE;
+    return task->next_phase.empty() ? BT::NodeStatus::SUCCESS : BT::NodeStatus::RUNNING;
+  }
+  void onHalted() override {}
+  std::weak_ptr<TaskContext> task_;
+  EngineCore* core_;
+};
+
 class WaitForSignalNode final : public BT::StatefulActionNode {
 public:
   WaitForSignalNode(const std::string& name, const BT::NodeConfig& config, EngineCore* core)
@@ -202,6 +229,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
   core_->factory.registerNodeType<ForEachNode>("ForEach");
   core_->factory.registerNodeType<WhileLoopNode>("WhileLoop");
   core_->factory.registerNodeType<SwitchNNode>("SwitchN");
+  core_->factory.registerNodeType<detail::ResourcePhaseNode>("ResourcePhase", core_.get());
   core_->factory.registerNodeType<detail::YieldPointNode>("YieldPoint", core_.get());
   core_->factory.registerNodeType<detail::WaitForSignalNode>("WaitForSignal", core_.get());
 
@@ -371,6 +399,7 @@ void Engine::loadPack(const std::string& manifestDir) {
     const auto defs = parseSlotSchema(task.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
     detail::validateYieldPoints(*tree, errors);
+    detail::validatePhases(*tree, nullptr, errors);
     detail::validateCompensableNesting(*tree, errors);
     if (!errors.empty()) {
       std::string joined;
@@ -487,6 +516,7 @@ std::string Engine::checkRecoveryPack(const nlohmann::json& journal) const {
     const auto defs = parseSlotSchema(spec.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
     detail::validateYieldPoints(*tree, errors);
+    detail::validatePhases(*tree, nullptr, errors);
     detail::validateCompensableNesting(*tree, errors);
     return errors.empty() ? std::string() : errors.front();
   } catch (const std::exception& error) {
@@ -519,6 +549,7 @@ std::vector<std::string> Engine::validateTask(BT::Tree& tree,
   if (!detail::validateYieldPoints(tree, errors) && spec.preemptible) {
     errors.emplace_back("a preemptible task requires at least one YieldPoint");
   }
+  detail::validatePhases(tree, &spec, errors);
   detail::validateCompensableNesting(tree, errors);
   // 加载期警告(不阻断):副作用装饰器位于 reactive 父层下会被 halt
   // 复位并重跑(BT reactive 语义),副作用随之重复
@@ -546,7 +577,8 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
   const auto defs = parseSlotSchema(schema, errors);
   detail::validateTreeKeys(*tree, defs, errors);
   detail::validateYieldPoints(*tree, errors);
-    detail::validateCompensableNesting(*tree, errors);
+  detail::validatePhases(*tree, nullptr, errors);
+  detail::validateCompensableNesting(*tree, errors);
   return errors;
 }
 
@@ -608,7 +640,7 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     return TaskHandle("invalid resume journal: " + std::string(e.what()));
   }
   constexpr uint64_t maxDelay = std::chrono::milliseconds::max().count();
-  if (spec.timeout_ms > maxDelay || spec.watchdog_ms > maxDelay ||
+  if (spec.delay_ms > maxDelay || spec.deadline_ms > maxDelay || spec.timeout_ms > maxDelay || spec.watchdog_ms > maxDelay ||
       spec.compensation_timeout_ms > maxDelay) {
     return TaskHandle("task timeout or watchdog exceeds the supported duration");
   }
@@ -633,19 +665,36 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     ctx->inherited_from = inheritedInfo->first;
     ctx->inherited_keys = inheritedInfo->second;
   }
+  std::shared_ptr<const SchedulingOptions> policy;
+  {
+    std::lock_guard<std::mutex> lock(core_->mu);
+    policy = core_->policy;
+  }
+  try {
+    ctx->priority = policy->priority_for ? policy->priority_for(spec) : spec.priority;
+  } catch (...) {
+    return TaskHandle("priority policy threw");
+  }
+  ctx->requests = std::move(spec.requests);
+  ctx->phases = std::move(spec.resource_phases);
+  ctx->dedup_key = std::move(spec.dedup_key);
+  ctx->delayed = spec.delay_ms != 0;
+  if (ctx->delayed && spec.resource_policy == ResourcePolicy::Reject)
+    return TaskHandle("delayed tasks require Queue or Preempt");
   ctx->resources = std::move(spec.resources);
   std::sort(ctx->resources.begin(), ctx->resources.end());
   ctx->resources.erase(std::unique(ctx->resources.begin(), ctx->resources.end()), ctx->resources.end());
   if (!ctx->resources.empty() && ctx->resources.front().empty()) {
     return TaskHandle("resource names must not be empty");
   }
-  ctx->priority = spec.priority;
+  for (const auto& name : ctx->resources) ctx->requests.push_back({name});
   ctx->resource_policy = spec.resource_policy;
   ctx->preemptible = spec.preemptible;
   ctx->compensation_timeout_ms = spec.compensation_timeout_ms;
   ctx->trace_nodes = spec.trace_nodes;
   ctx->node_stats->trace_enabled = spec.trace_nodes;
   ctx->submitted_ms = ctx->entered_ms = core_->clock->nowMs();
+  if (spec.deadline_ms) ctx->deadline_at = ctx->submitted_ms + spec.deadline_ms;
   ctx->native_polling = detail::needsNativeWakePolling(*tree);
   // Legacy logs have no lineage. Keep compatibility when extending one,
   // including when a restart was interrupted before re-emitting its checkpoints.
@@ -734,6 +783,17 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     timers.push_back({std::chrono::milliseconds(timeoutMs),
                       [core, ctx, timeoutMs] { core->timeoutTask(ctx, timeoutMs); }});
   }
+  if (spec.delay_ms) {
+    timers.push_back({std::chrono::milliseconds(spec.delay_ms), [core, ctx] {
+      {
+        std::lock_guard<std::mutex> lock(core->mu);
+        if (ctx->finished.load()) return;
+        ctx->delayed = false;
+        ctx->queued_ms = core->clock->nowMs();
+      }
+      core->dispatchResourceQueue();
+    }});
+  }
   if (ctx->native_polling) {
     timers.push_back({std::chrono::milliseconds(5), [core, ctx] {
       if (detail::isExecuting(ctx->state.load()) &&
@@ -748,6 +808,8 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
     std::lock_guard<std::mutex> lk(core->mu);
     if (core->shutting_down) {
       rejectReason = "engine is shutting down";
+    } else if (policy != core->policy) {
+      rejectReason = "scheduling configuration changed during submission";
     } else if (core->active.count(spec.task_id)) {
       rejectReason = "task_id '" + spec.task_id + "' is already active";
     } else if (ctx->resumed && !ctx->recovery_id.empty() &&

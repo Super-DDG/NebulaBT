@@ -84,7 +84,23 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
       saga_stacks;  // mu 保护
 
   // ---- 资源仲裁(M5)----
-  std::unordered_map<std::string, std::vector<std::string>> task_resources;
+  struct Blocker {
+    std::string resource;
+    std::string task;
+    const char* reason;
+  };
+  using TaskPtr = std::shared_ptr<TaskContext>;
+  std::shared_ptr<const SchedulingOptions> policy = std::make_shared<SchedulingOptions>();
+  std::set<std::string> quarantined;
+  std::map<std::string, TaskPtr> task_resources;
+  std::vector<TaskPtr> orderedWaiters(uint64_t now) const;
+  std::vector<Blocker> blockersLocked(const TaskContext& ctx) const;
+  std::vector<Blocker> conflicts(const TaskContext& ctx,
+                                const std::map<std::string, std::string>& claimed) const;
+  int64_t effectivePriority(const TaskContext& ctx, uint64_t now) const;
+  bool precedes(const TaskContext& a, const TaskContext& b, uint64_t now) const;
+  void changePhase(const TaskPtr& ctx);
+  void enqueueWaiter(const TaskPtr& ctx);
   // mu protects current leases and the priority/FIFO waiting queue.
   std::map<std::pair<int64_t, uint64_t>, std::shared_ptr<TaskContext>> resource_waiters;
   uint64_t resource_order = 0;

@@ -3,6 +3,15 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.12.0-rc.1] - Unreleased
+
+- Added atomic shared, exclusive and capacity requests, concurrency quotas,
+  active deduplication, quarantine and runtime resource snapshots.
+- Added FIFO, earliest-deadline ranking, optional aging, custom base priority,
+  work-conserving bypass, delayed eligibility and periodic callbacks.
+- Added sequential ResourcePhase transitions. Rebuild consumers for the extended
+  TaskSpec layout. See [scheduling contracts](docs/SCHEDULING.md).
+
 ## [1.11.0-rc.1] - Unreleased
 
 - Added Executor, ThreadPoolExecutor, testkit::ManualExecutor and registerBlockingAction.

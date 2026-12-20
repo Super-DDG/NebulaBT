@@ -1,4 +1,5 @@
 #include "tree_check.hpp"
+#include "nebulabt/core/task.hpp"
 
 #include <behaviortree_cpp/blackboard.h>
 #include <behaviortree_cpp/bt_factory.h>
@@ -349,3 +350,47 @@ void validateCompensableNesting(const BT::Tree& tree,
 
 } // namespace detail
 } // namespace nebulabt
+
+namespace nebulabt::detail {
+namespace {
+// Phase boundaries must suspend the entire task. A reactive parent could
+// restart an earlier action after its lease had already been surrendered.
+void checkPhases(const BT::TreeNode& node, bool stable, bool& compensable,
+                 std::set<std::string>& phases, std::vector<std::string>& errors) {
+  const auto& kind = node.registrationName();
+  if (kind == "Compensable") compensable = true;
+  if (kind == "ResourcePhase") {
+    if (!stable) errors.emplace_back("ResourcePhase requires a sequential parent chain");
+    const auto& inputs = node.config().input_ports;
+    const auto it = inputs.find("phase");
+    if (it == inputs.end() || it->second.empty() || it->second.front() == '{')
+      errors.emplace_back("ResourcePhase requires a literal phase name");
+    else
+      phases.insert(it->second);
+    return;
+  }
+  const bool sequential = stable &&
+      (kind == "Sequence" || kind == "SequenceWithMemory" || kind == "SubTree");
+  if (auto control = dynamic_cast<const BT::ControlNode*>(&node)) {
+    for (auto child : control->children())
+      checkPhases(*child, sequential, compensable, phases, errors);
+  } else if (auto decorator = dynamic_cast<const BT::DecoratorNode*>(&node)) {
+    if (auto child = decorator->child())
+      checkPhases(*child, sequential, compensable, phases, errors);
+  }
+}
+} // namespace
+
+void validatePhases(const BT::Tree& tree, const TaskSpec* spec, std::vector<std::string>& errors) {
+  bool compensable = false;
+  std::set<std::string> phases;
+  if (tree.rootNode()) checkPhases(*tree.rootNode(), true, compensable, phases, errors);
+  if (!phases.empty() && compensable)
+    errors.emplace_back("ResourcePhase cannot transfer leases needed by Compensable");
+  if (spec) {
+    for (const auto& phase : phases)
+      if (!spec->resource_phases.count(phase))
+        errors.emplace_back("undeclared resource phase: " + phase);
+  }
+}
+} // namespace nebulabt::detail

@@ -74,6 +74,15 @@ struct TaskContext {
   int priority = 0;
   bool preemptible = false;
   uint64_t admission_order = 0;
+  uint64_t queued_ms = 0;
+  uint64_t deadline_at = 0;
+  bool delayed = false;
+  std::string dedup_key;
+  std::vector<ResourceRequest> requests;
+  std::map<std::string, std::vector<ResourceRequest>> phases;
+  std::string phase;
+  std::string next_phase;  // scheduler thread only
+
   // Owned by the scheduler thread once the task is admitted.
   std::string yield_point;
   std::string stop_reason;

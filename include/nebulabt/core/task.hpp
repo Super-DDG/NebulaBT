@@ -2,6 +2,7 @@
 /// 任务模型:TaskSpec(提交) / TaskHandle(查询、取消、explain)。
 
 #include "nebulabt/core/failure.hpp"
+#include "nebulabt/core/resources.hpp"
 #include "nebulabt/core/journal.hpp"
 #include <behaviortree_cpp/contrib/json.hpp>
 #include <chrono>
@@ -92,6 +93,14 @@ struct TaskSpec {
   /// 服务 task-per-cycle 常驻业务——跨轮记忆不再手工搬运 params。
   /// 注意:spec.schema 存在时,继承键同样受 L1 校验(需在 schema 声明)
   std::string inherit_blackboard_from;
+
+  /// Typed requests supplement legacy exclusive names. A phase replaces the full set.
+  std::vector<ResourceRequest> requests;
+  std::map<std::string, std::vector<ResourceRequest>> resource_phases;
+  std::string dedup_key;
+  uint64_t deadline_ms = 0;  // Relative scheduling hint, independent of timeout_ms.
+  uint64_t delay_ms = 0;     // Initial queue delay. Requires Queue or Preempt.
+
 };
 
 /// 任务句柄

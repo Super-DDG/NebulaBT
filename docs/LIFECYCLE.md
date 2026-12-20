@@ -25,7 +25,7 @@ X completes independently. A subset of C's snapshot is shown below.
 ```
 
 B's snapshot points to A with RESOURCE_HELD. Each resource reports the first
-eligible prior claimant, otherwise its owner. An indirect dependency can change
+eligible prior claimant under strict reservation, otherwise its conflicting owners. An indirect dependency can change
 between reads. Bound traversal and track visited IDs. A task ID can be reused
 after completion. Hold the original handle to track one execution.
 
@@ -39,7 +39,7 @@ after completion. Hold the original handle to track one execution.
 | durations_ms | Cumulative time by nonterminal state, including the open interval |
 | requested_by | Original handoff initiator during PAUSING or PAUSED |
 | waiting_signals | Sorted distinct registered signal keys, without values |
-| wait_reason | NONE, CANCEL_PENDING, MANUAL_RESUME, RESOURCES, DISPATCH, HANDOFF, COMPENSATION or SIGNAL |
+| wait_reason | NONE, DELAY, CANCEL_PENDING, MANUAL_RESUME, RESOURCES, DISPATCH, HANDOFF, COMPENSATION or SIGNAL |
 | reason | Description of the latest lifecycle edge |
 | outcome_code | Empty until terminal, then SUCCESS, TREE_FAILURE, EXCEPTION, CANCEL_REQUESTED, ENGINE_SHUTDOWN, TASK_TIMEOUT or TASK_WATCHDOG |
 
@@ -75,7 +75,7 @@ The table lists all other allowed destinations.
 | From | Other destinations |
 | --- | --- |
 | QUEUED | RUNNING |
-| RUNNING | PAUSING, STOPPING, COMPENSATING, SUCCEEDED |
+| RUNNING | QUEUED (phase change), PAUSING, STOPPING, COMPENSATING, SUCCEEDED |
 | PAUSING | PAUSED, STOPPING, COMPENSATING, SUCCEEDED |
 | PAUSED | RUNNING, STOPPING, COMPENSATING |
 | STOPPING | COMPENSATING |

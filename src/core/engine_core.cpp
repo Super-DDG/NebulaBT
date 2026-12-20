@@ -107,11 +107,12 @@ void EngineCore::tickTask(const std::shared_ptr<TaskContext>& ctx) {
   const bool starting = previous == TaskState::Queued || previous == TaskState::Paused;
   if (starting && ctx->cancel_pending.load()) return;
   if (starting) {
-    transition(*ctx, TaskState::Running, previous == TaskState::Queued ? "started" : "resumed");
+    const char* event = previous == TaskState::Paused ? "resumed"
+                        : ctx->phase.empty() ? "started" : "phase_started";
+    transition(*ctx, TaskState::Running, event);
     ctx->activity->store(static_cast<int64_t>(clock->nowMs()));
     ctx->watchdog_fired.store(false);
-    appendJournal(ctx, previous == TaskState::Queued ? "started" : "resumed",
-                  nlohmann::json::object());
+    appendJournal(ctx, event, nlohmann::json::object());
   }
 
   // A YieldPoint can be ticked again after a later lease has been acquired.
@@ -137,6 +138,10 @@ void EngineCore::tickTask(const std::shared_ptr<TaskContext>& ctx) {
   }
 
   if (status == BT::NodeStatus::RUNNING) {
+    if (!ctx->next_phase.empty()) {
+      changePhase(ctx);
+      return;
+    }
     if (!ctx->yield_point.empty()) {
       onYield(ctx);
       return;

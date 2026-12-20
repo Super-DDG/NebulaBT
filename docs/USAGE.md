@@ -431,7 +431,7 @@ limits.max_journal_events = 1000;  // 单任务内存 journal 上限(0=不限;
 engine.setLimits(limits);
 ```
 
-一次性获取任务声明的全部资源。队列按优先级从高到低排列，同优先级按提交顺序。
+一次性获取任务声明的全部资源。队列默认按优先级从高到低排列，同优先级按提交顺序。
 队首任务等待资源时，会为自己保留所需资源的排队顺序。使用另一组资源的任务可以继续执行。
 `task.explain()` 返回任务声明的资源和 `holds_resources`，便于排查占用和等待。
 
@@ -1125,3 +1125,51 @@ engine.registerBlockingAction("Read", io, [](const nebulabt::WorkContext& w) {
   setSlowActionThreshold 默认关闭，设置正阈值可记录同步启动耗时告警。
 
 完整示例和测试方法见 [EXECUTORS.md](EXECUTORS.md)。
+
+<a id="m04-scheduling"></a>
+
+## 多任务调度与阶段资源（1.12）
+
+在没有活动任务时调用 configureScheduling。默认沿用优先级排序和严格预约。旧的
+resources 表示独占，同一个阶段可为其他资源添加 requests。
+
+```cpp
+nebulabt::SchedulingOptions options;
+options.max_running = 4;
+options.capacities["gpu"] = 8;
+options.aging_interval_ms = 1000;
+if (!engine.configureScheduling(options)) return;
+
+nebulabt::TaskSpec spec;
+spec.resource_policy = nebulabt::ResourcePolicy::Queue;
+spec.requests = {{"model", nebulabt::ResourceMode::Shared},
+                 {"gpu", nebulabt::ResourceMode::Capacity, 3}};
+spec.dedup_key = "inference-42";
+```
+
+| 选项 | 使用约定 |
+| --- | --- |
+| QueueOrder::Fifo | 按接纳顺序，不与老化同时设置 |
+| QueueOrder::Priority | 优先级高者先运行，等待每满一个老化周期加一分，在重新调度时计算 |
+| QueueOrder::EarliestDeadline | 按提交时间加 deadline_ms 排序。到期失败另设 timeout_ms |
+| priority_for | 自定义任务基础优先级函数，在提交线程、引擎锁外调用 |
+| ReservationMode::Strict | 被阻塞的任务为自己预约整组资源 |
+| ReservationMode::WorkConserving | 可绕过暂时无法运行的任务，持续插队可能使大请求长时间等待 |
+| max_running | 限制已获得运行资格的任务数量，0 表示不限 |
+| delay_ms | 延迟进入竞争，不占资源。需使用 Queue 或 Preempt，任务超时包含这段时间 |
+| dedup_key | 拒绝同一引擎内重复的活动任务，终态后可以复用 |
+
+周期触发可使用 `auto stop = engine.every(1s, callback);`。回调在调度线程执行，
+应快速返回。调用 `stop()` 可取消后续触发。错过多个周期时合并触发，不追补全部次数。
+
+为 spec.resource_phases 声明下一阶段所需的全部资源，用
+`<ResourcePhase phase="pick"/>` 释放旧资源后整组申请新资源。空集合会释放所有命名资源。
+只允许顺序路径，禁止与 Compensable 混用。阶段切换前应用必须确认旧设备可交接。
+需要连续持有的资源不能跨越这种切换。恢复提交时需重新提供资源定义。
+
+`engine.resourceSnapshot()` 可以查看持有者、容量用量及排队任务。
+`engine.setResourceQuarantine("base", true)` 阻止新任务获得底盘，原持有者仍保留控制权。
+设备核对通过后传 false 解除隔离。隔离只保存在当前引擎内存中。
+容量抢占会检查全部相关持有者，全部可让出且排序和优先级均满足时才请求交接。
+
+详见[可编译示例与调度约定](SCHEDULING.md)。

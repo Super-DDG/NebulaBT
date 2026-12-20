@@ -203,6 +203,12 @@ recovery, with exact pack version preflight and runtime rollback APIs.
 
 See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
 
+## Coordinate shared resources
+
+[Scheduling guide](docs/SCHEDULING.md) covers shared readers, bounded compute capacity,
+queue aging, earliest deadlines and sequential lease changes. The default remains strict
+priority reservation. Inspect owners and waiters with `engine.resourceSnapshot()`.
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
@@ -225,7 +231,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 17 CTest cases for unit tests, concurrency
+The default configuration registers 18 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

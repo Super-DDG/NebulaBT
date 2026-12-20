@@ -13,6 +13,7 @@ class Tree;
 }
 
 namespace nebulabt {
+struct TaskSpec;
 namespace detail {
 
 /// 收集树中所有端口引用的黑板键({key} 形式),要求每个"被读"的键属于:
@@ -33,6 +34,7 @@ void injectSlots(BT::Tree& tree, const TaskSpec& spec,
 std::vector<std::string> warnSideEffectsUnderReactive(const BT::Tree& tree);
 
 /// Returns whether the tree contains a YieldPoint and rejects unsafe placement.
+void validatePhases(const BT::Tree& tree, const TaskSpec* spec, std::vector<std::string>& errors);
 bool validateYieldPoints(const BT::Tree& tree, std::vector<std::string>& errors);
 
 /// 嵌套补偿检查(M11):补偿子树内的 Compensable 是运行期静默陷阱

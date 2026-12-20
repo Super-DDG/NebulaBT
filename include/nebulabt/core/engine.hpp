@@ -119,6 +119,15 @@ public:
   std::vector<std::string> validate(const std::string& xmlText,
                                     const nlohmann::json& schema = {});
 
+  /// Configure while idle. Invalid capacities or active tasks leave the policy unchanged.
+  bool configureScheduling(SchedulingOptions options);
+  /// Block new leases until the host explicitly clears the quarantine.
+  bool setResourceQuarantine(const std::string& name, bool isolated);
+  nlohmann::json resourceSnapshot() const;
+  /// Schedule a short recurring submission callback. Returns a cancellation function.
+  /// An empty function indicates rejection. Already executing callbacks may finish.
+  std::function<void()> every(std::chrono::milliseconds period, std::function<void()> submit);
+
   /// Copy active handles in task ID order. Each handle remains valid after completion.
   std::vector<TaskHandle> activeTasks() const;
 
