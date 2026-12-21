@@ -114,3 +114,8 @@ add_executable(nebulabt_ros2 test_ros2.cpp)
 target_link_libraries(nebulabt_ros2 PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_ros2 COMMAND nebulabt_ros2)
 set_tests_properties(nebulabt_ros2 PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_game test_game.cpp)
+target_link_libraries(nebulabt_game PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_game COMMAND nebulabt_game)
+set_tests_properties(nebulabt_game PROPERTIES TIMEOUT 30)

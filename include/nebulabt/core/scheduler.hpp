@@ -10,6 +10,7 @@
 /// 作业(仍由调度线程串行执行)。测试中重试/超时/看门狗零真实等待。
 
 #include "nebulabt/core/clock.hpp"
+#include "nebulabt/core/frame.hpp"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -82,6 +83,9 @@ public:
   /// 仅调用线程安全:宿主必须固定在同一线程轮询(与 Qt 主线程一致)。
   /// 非手动模式调用是 no-op 返回 0。
   size_t poll();
+  /// Advance virtual time first, then dispatch a bounded batch on the host thread.
+  /// Requires a virtual clock and external loop. Invalid mode or reentry throws.
+  FrameStats advanceFrame(uint64_t delta_ms, FrameBudget budget = {});
 
   /// 仅虚拟时钟模式:推进虚拟时间并把到期定时器按(到期时间,注册序)
   /// 物化为调度作业。真实时钟模式返回 false。
@@ -113,7 +117,9 @@ private:
   void runGuarded(const Job& job);
   /// 执行就绪作业与到期定时器直到无就绪项(持锁进入,返回时仍持锁)。
   /// loop() 与手动模式(poll/advanceVirtualTime/drainAndStop)共用
-  size_t runReady(std::unique_lock<std::mutex>& lk);
+  size_t runReady(std::unique_lock<std::mutex>& lk, const FrameBudget* budget = nullptr,
+                  Clock::time_point start = {});
+  bool manual_last_timer_ = false;
 
   std::shared_ptr<VirtualClock> vclock_;  // 非空 = 虚拟时钟模式
   bool manual_ = false;                   // 外部循环驱动(M9):无自带线程

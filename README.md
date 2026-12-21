@@ -248,6 +248,8 @@ Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.i
 
 [Cloud adapters](docs/CLOUD.md) use optional libcurl for HTTP GET/POST and MQTT publication. Run the [loopback](examples/cloud) to verify retry limits, idempotency keys and cancellation.
 
+[Game loop](docs/GAME_LOOP.md) drives NPC trees with scaled game time and bounded frame dispatch. Try the [1,000 NPC benchmark](benchmarks/bench_game.cpp).
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
@@ -270,7 +272,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 25 CTest cases for unit tests, concurrency
+The default configuration registers 26 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

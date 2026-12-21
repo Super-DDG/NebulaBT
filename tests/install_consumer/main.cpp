@@ -1,3 +1,4 @@
+#include <nebulabt/adapters/game.hpp>
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/version.hpp>
 #include <nebulabt/core/studio.hpp>
@@ -12,6 +13,8 @@ static_assert(runtime_version.substr(0, runtime_version.find('-')) == EXPECTED_P
               "Installed headers and CMake package versions must match");
 
 int main() {
+  nebulabt::game::GameLoop game;
+  if (game.tick(std::chrono::milliseconds(16)).game_ms != 16) return 9;
   nebulabt::Engine engine;
   auto cursor = engine.subscribe("installed");
   if (!engine.publishEvent("installed") || !engine.readEvent(cursor).event) return 4;

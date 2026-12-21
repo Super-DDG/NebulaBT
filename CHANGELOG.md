@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.17.3-rc.1] - Unreleased
+
+- M09.4 adds bounded external frame dispatch, game-time waits, pause and fractional time scaling. Manual polling rejects recursive execution. Rebuild consumers using Scheduler directly because its layout changed.
+
 ## [1.17.2-rc.1] - Unreleased
 
 - M09.3 adds optional libcurl actions for bounded HTTP GET/POST, keyed POST retries and single-attempt MQTT QoS 0 publication. The installed-SDK test checks an independent subscriber and in-flight cancellation.

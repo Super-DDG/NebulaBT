@@ -10,6 +10,7 @@
 ///   task.explain();
 
 #include "nebulabt/core/clock.hpp"
+#include "nebulabt/core/frame.hpp"
 #include "nebulabt/core/events.hpp"
 #include "nebulabt/core/executor.hpp"
 #include "nebulabt/core/pack.hpp"
@@ -213,6 +214,9 @@ public:
   ///   QObject::connect(timer, &QTimer::timeout, [&engine] { engine.poll(); });
   ///   timer->start(10);   // 10ms 粒度足够(兜底 tick 默认 50ms)
   size_t poll();
+  /// Advance virtual time first, then dispatch a bounded batch on the host thread.
+  /// Requires a virtual clock and external loop. Invalid mode or reentry throws.
+  FrameStats advanceFrame(uint64_t delta_ms, FrameBudget budget = {});
 
   /// 失败码登记表(M8):失败码是接口——先声明后使用。
   /// 声明后,ctx.fail() 使用未登记的码会在 FailureRecord 标记

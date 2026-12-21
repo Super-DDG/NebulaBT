@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <limits>
+#include <stdexcept>
 
 namespace nebulabt {
 
@@ -162,7 +163,9 @@ bool Scheduler::advanceVirtualTime(uint64_t ms) {
   if (manual_) {
     // 无自带线程:不能等 idle(唯一执行者就是调用线程自身)。两相推进
     // 就地完成——先排空推进前积压作业,再推进虚拟时间并物化到期定时器
-    if (stopped_ || draining_) return false;
+    if (stopped_ || draining_ || in_flight_ ||
+        (manual_exec_tid_ != std::thread::id{} && manual_exec_tid_ != std::this_thread::get_id()))
+      return false;
     runReady(lk);
     vclock_->advance(ms);
     cv_.notify_all();
@@ -237,13 +240,34 @@ void Scheduler::setManualMode(bool enable) {
 
 size_t Scheduler::poll() {
   std::unique_lock<std::mutex> lk(mu_);
-  if (!manual_ || stopped_ || draining_) return 0;
+  if (!manual_ || stopped_ || draining_ || in_flight_) return 0;
   const size_t executed = runReady(lk);
   cv_.notify_all();
   return executed;
 }
 
-size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
+FrameStats Scheduler::advanceFrame(uint64_t delta_ms, FrameBudget budget) {
+  if (!budget.max_jobs || budget.wall_time.count() < 0)
+    throw std::invalid_argument("invalid frame budget");
+  const auto start = Clock::now();
+  std::unique_lock<std::mutex> lk(mu_);
+  if (!manual_ || !vclock_ || stopped_ || draining_ || in_flight_ ||
+      (manual_exec_tid_ != std::thread::id{} && manual_exec_tid_ != std::this_thread::get_id()))
+    throw std::logic_error("advanceFrame requires the virtual external loop owner");
+  if (delta_ms > std::numeric_limits<uint64_t>::max() - vclock_->nowMs())
+    throw std::overflow_error("game time overflow");
+  vclock_->advance(delta_ms);
+  FrameStats result;
+  result.game_ms = vclock_->nowMs();
+  result.jobs = runReady(lk, &budget, start);
+  result.ready_remaining = !idleLocked();
+  result.elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start);
+  cv_.notify_all();
+  return result;
+}
+
+size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk, const FrameBudget* budget,
+                           Clock::time_point start) {
   // 手动模式单执行者绑定:首个进入的线程(宿主事件循环线程)成为唯一
   // 执行者,其他线程(如析构线程与 poll 并发)拒绝执行——否则两个线程
   // 同时跑作业,破坏引擎依赖的串行 tick 模型
@@ -260,8 +284,24 @@ size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk) {
     }
   }
   size_t executed = 0;
-  bool lastWasTimer = false;
+  // Preserve alternation across frames even with a single job per frame.
+  bool unboundedLastTimer = false;
+  auto& lastWasTimer = budget ? manual_last_timer_ : unboundedLastTimer;
+  // Leave room for one more job of the largest cost observed this frame.
+  // Never carry an outlier into the next frame or suppress its first job.
+  const bool timed = budget && budget->wall_time.count() > 0;
+  std::chrono::microseconds reserve{};
   while (true) {
+    if (budget && executed >= budget->max_jobs) break;
+    if (timed) {
+      const auto now = Clock::now();
+      if (executed) {
+        reserve = std::max(reserve,
+            std::chrono::duration_cast<std::chrono::microseconds>(now - job_start_));
+      }
+      if (std::chrono::duration_cast<std::chrono::microseconds>(now - start) >=
+          budget->wall_time - reserve) break;
+    }
     Job job;
     const auto now = nowLocked();
     auto timer = timers_.begin();

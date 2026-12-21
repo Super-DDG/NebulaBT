@@ -129,6 +129,8 @@ std::cout << engine.enableStudio() << std::endl;
 
 [云端适配器](docs/CLOUD.md) 使用可选的 libcurl 接入 HTTP 和 MQTT。[订单回环示例](examples/cloud) 验证重试上限、幂等键、消息收取和取消。
 
+[游戏帧循环](docs/GAME_LOOP.md) 支持暂停、倍速、分级更新和每帧调度预算。参见 [千个 NPC 基准](benchmarks/bench_game.cpp)。
+
 ## 阻塞调用怎么处理？
 
 使用 [registerBlockingAction](docs/USAGE.md#m03-executors) 将可能阻塞的操作交给有界线程池。
@@ -148,7 +150,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 25 项 CTest，涵盖单测、并发压测、
+默认配置注册 26 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

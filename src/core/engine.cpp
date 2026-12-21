@@ -607,6 +607,10 @@ void Engine::setExternalLoop(bool enable) {
   core_->scheduler.setManualMode(enable);
 }
 
+FrameStats Engine::advanceFrame(uint64_t delta_ms, FrameBudget budget) {
+  return core_->scheduler.advanceFrame(delta_ms, budget);
+}
+
 size_t Engine::poll() {
   return core_->scheduler.poll();
 }
