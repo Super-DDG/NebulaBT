@@ -1173,3 +1173,29 @@ spec.dedup_key = "inference-42";
 容量抢占会检查全部相关持有者，全部可让出且排序和优先级均满足时才请求交接。
 
 详见[可编译示例与调度约定](SCHEDULING.md)。
+
+## M05 Events
+
+同一个传感器连续两次上报 true，原来的 WaitForSignal 会保留最新值。
+需要逐条处理时，使用 publishEvent 和 WaitForEvent。下面从引擎启动时开始读取，
+第二个节点接着第一个节点的序号读，两条消息即使同时到达也能分开处理。
+
+```xml
+<Sequence>
+  <WaitForEvent topic="order.created" after="0" sequence="{last}" value="{first}"/>
+  <WaitForEvent topic="order.created" after="{last}" value="{second}"/>
+  <CheckState key="inventory.available" equals="true" max_age_ms="500"/>
+  <SendCommand topic="prepare" command_id="{cid}"/>
+  <WaitForAck command_id="{cid}" value="{reply}"/>
+</Sequence>
+```
+
+省略 after 时从节点第一次执行开始监听。宿主在提交树前调用
+`engine.subscribe("prepare", nebulabt::EventKind::Command)`，在自己的事件循环中
+用 readEvent 读取命令，完成工作后用 acknowledge 回传原始 correlation_id 和结果。
+收到回执只代表消息到达，业务成功与否由下游节点检查。请设置任务超时。
+
+所有主题共用默认 1024 条内存历史。覆盖时读取可能返回 Gap，此时先对账再重新订阅。
+选择 RejectNewest 时需要主动清理已处理的历史，给回执留出空间。请勿提前清理在途命令。
+setState 的 TTL 到期即失效，max_age_ms 允许等于上限。进程重启后状态和事件均不保留。
+详见[接口说明](EVENTS.md)。

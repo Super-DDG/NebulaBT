@@ -89,7 +89,7 @@ Json TaskHandle::snapshot() const {
   std::string phase;
   bool delayed;
   int64_t effective;
-  std::set<std::string> signals;
+  std::set<std::string> signals, events;
   std::string reason, requester, outcome;
   S state;
   bool held, manual, cancel;
@@ -118,6 +118,8 @@ Json TaskHandle::snapshot() const {
         blockers = core_->blockersLocked(ctx);
       for (const auto& entry : ctx.signal_waits)
         signals.insert(entry.second);
+      for (const auto& entry : ctx.event_waits)
+        events.insert(entry.second);
     }
   }
   Json waits = Json::array();
@@ -143,6 +145,8 @@ Json TaskHandle::snapshot() const {
       wait = "HANDOFF";
     else if (state == S::Compensating)
       wait = "COMPENSATION";
+    else if (!events.empty())
+      wait = "EVENT";
     else if (!signals.empty())
       wait = "SIGNAL";
   }
@@ -157,6 +161,7 @@ Json TaskHandle::snapshot() const {
             {"elapsed_ms", elapsed},      {"state_ms", current},        {"durations_ms", times},
             {"wait_reason", wait},        {"waiting_for", waits},       {"blocked_by", ids},
             {"waiting_signals", signals}, {"reason", reason},           {"outcome_code", outcome}};
+  j["waiting_events"] = events;
   j["effective_priority"] = effective;
   if (!phase.empty())
     j["phase"] = phase;

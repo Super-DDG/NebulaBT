@@ -11,6 +11,8 @@ static_assert(runtime_version.substr(0, runtime_version.find('-')) == EXPECTED_P
 
 int main() {
   nebulabt::Engine engine;
+  auto cursor = engine.subscribe("installed");
+  if (!engine.publishEvent("installed") || !engine.readEvent(cursor).event) return 4;
   nebulabt::SchedulingOptions limits;
   limits.capacities["io"] = 2;
   if (!engine.configureScheduling(limits)) return 3;

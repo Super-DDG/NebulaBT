@@ -10,6 +10,7 @@
 ///   task.explain();
 
 #include "nebulabt/core/clock.hpp"
+#include "nebulabt/core/events.hpp"
 #include "nebulabt/core/executor.hpp"
 #include "nebulabt/core/pack.hpp"
 #include "nebulabt/core/task.hpp"
@@ -52,6 +53,9 @@ struct EngineLimits {
   size_t max_retained_blackboards = 64;
   /// Maximum number of retained signal keys (0 = unlimited).
   size_t max_signal_keys = 256;
+  size_t max_events = 1024;
+  EventOverflow event_overflow = EventOverflow::DropOldest;
+  size_t max_state_keys = 256;
 };
 
 class Engine {
@@ -145,6 +149,19 @@ public:
   /// Thread-safe latest-value store. Updates may coalesce and old values remain visible.
   /// Use a per-operation identifier when correlating a device response.
   bool publishSignal(const std::string& name, nlohmann::json value);
+  /// Engine-local broadcast log. Empty filter fields match all records.
+  EventCursor subscribe(std::string topic = {}, std::optional<EventKind> kind = {},
+                        std::string correlation_id = {}) const;
+  EventRead readEvent(EventCursor& cursor) const;
+  bool publishEvent(std::string topic, nlohmann::json payload = nullptr,
+                    std::string correlation_id = {});
+  std::optional<std::string> sendCommand(std::string topic, nlohmann::json payload = nullptr);
+  bool acknowledge(const std::string& command_id, nlohmann::json payload = nullptr);
+  /// Explicit retention watermark, for example after all readers have advanced.
+  void discardEventsThrough(uint64_t sequence);
+  nlohmann::json eventStats() const;
+  bool setState(std::string key, nlohmann::json value, uint64_t ttl_ms = 0);
+  std::optional<StateValue> getState(const std::string& key, uint64_t max_age_ms = 0) const;
 
   /// Select a loaded version for new submissions and clear that pack's canary.
   /// Returns false if the requested version is unavailable.

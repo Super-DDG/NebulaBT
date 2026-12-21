@@ -232,6 +232,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
   core_->factory.registerNodeType<detail::ResourcePhaseNode>("ResourcePhase", core_.get());
   core_->factory.registerNodeType<detail::YieldPointNode>("YieldPoint", core_.get());
   core_->factory.registerNodeType<detail::WaitForSignalNode>("WaitForSignal", core_.get());
+  core_->registerEvents();
 
   // RetryWithDelay 需要延时唤醒:注入调度器与任务唤醒函数。
   // 必须用 weak_ptr:factory 是 EngineCore 的成员,捕获 shared_ptr 会形成
@@ -586,6 +587,7 @@ void Engine::setLimits(const EngineLimits& limits) {
   {
     std::lock_guard<std::mutex> lk(core_->mu);
     core_->limits = limits;
+    core_->trimEventsLocked();
     core_->fallback_tick_ms = limits.fallback_tick_ms;
   }
   core_->scheduler.setLimits(limits.max_pending_jobs,

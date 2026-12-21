@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.12.0-rc.1. CMake uses the numeric version 1.12.0.
+The current candidate is 1.13.0-rc.1. CMake uses the numeric version 1.13.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -40,3 +40,9 @@ Hold one worker behind a gate and fill its queue. Verify that unrelated trees
 finish, excess work fails immediately and canceled queue entries skip user
 code. Advance virtual time across a deadline, reuse a task ID and release
 the late worker. See [execution contracts](docs/EXECUTORS.md).
+
+## M05 regression covered by tests/test_events.cpp
+
+Issue the same command twice. Deliver the old reply and a notification carrying
+the new ID. Only a typed acknowledgement for the new command may finish the wait.
+Also cover early replies, discarded history, independent readers and TTL expiry.

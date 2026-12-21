@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.13.0-rc.1] - Unreleased
+
+- Added ordered event cursors, bounded retention, gap detection and state freshness.
+- Added WaitForEvent, CheckState, SendCommand and WaitForAck with typed, correlated replies.
+- Existing signal semantics are unchanged. Rebuild clients after EngineLimits changes.
+
 ## [1.12.0-rc.1] - Unreleased
 
 - Added atomic shared, exclusive and capacity requests, concurrency quotas,

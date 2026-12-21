@@ -184,7 +184,7 @@ void EngineCore::armFallbackTick(const std::shared_ptr<TaskContext>& ctx) {
   // - native_polling 树含 BT.CPP 内置定时节点(Delay/Sleep/Timeout),
   //   其内部定时器对本引擎不可见
   // - 信号等待中的树由 publishSignal 唤醒,兜底 tick 只是无害重入
-  const bool silent = ctx->native_polling || !ctx->signal_waits.empty();
+  const bool silent = ctx->native_polling || !ctx->signal_waits.empty() || !ctx->event_waits.empty();
   if (!scheduler.callLater(std::chrono::milliseconds(period), [this, ctx, silent, period] {
         ctx->fallback_armed.store(false);
         if (shutting_down || ctx->finished.load() || !ctx->runnable.load()) return;

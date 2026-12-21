@@ -69,6 +69,10 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 完整使用文档(节点/树/schema/恢复/树包/测试/线程模型/Agent):
 [docs/USAGE.md](docs/USAGE.md)。
 
+## 事件与状态
+
+[事件使用指南](docs/USAGE.md#m05-events)介绍消息订阅、状态有效期和命令回执匹配。
+
 ## 多任务调度
 
 1.2 支持按优先级排队、整组资源预约、协作抢占、手动暂停与恢复。抢占期间，任务到达 `YieldPoint` 确认交接后才释放资源。
@@ -106,7 +110,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 18 项 CTest，涵盖单测、并发压测、
+默认配置注册 19 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

@@ -52,3 +52,11 @@ in the adapter. In-process pause state does not survive a restart.
 
 See [usage](docs/USAGE.md), [design history](docs/DESIGN.md) and
 [engineering decisions](docs/adr/ADR-004-runtime-boundaries.md).
+
+## Events and state
+
+[ADR-007](docs/adr/ADR-007-events.md) defines the engine-local retention boundary.
+The implementation in src/core/events.cpp serializes stream updates, cursor reads
+and wait registration under EngineCore::mu. A coalesced scheduler job snapshots
+waiting tasks and requests ticks outside the lock. Blackboard output and journal
+writes likewise occur after unlocking. Each wake may revisit all event waiters.

@@ -10,6 +10,7 @@
 #include "nebulabt/nodes/reactive_guard.hpp"
 #include <behaviortree_cpp/bt_factory.h>
 #include <array>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -64,6 +65,19 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   std::map<std::string, nlohmann::json> signals;
   std::set<std::string> dirty_signals;
   bool signal_job_pending = false;
+  // Protected by mu. Readers never remove another subscriber's records.
+  std::deque<Event> history;
+  std::map<std::string, StateValue> states;
+  uint64_t sequence = 0, dropped = 0, rejected = 0;
+  std::string command_prefix;
+  bool event_pending = false;
+  void registerEvents();
+  bool wakeEventReadersLocked();
+  void trimEventsLocked();
+  bool appendEventLocked(Event event);
+  EventRead readLocked(EventCursor& cursor);
+  std::optional<std::string> command(std::string topic, nlohmann::json payload);
+  std::optional<StateValue> stateLocked(const std::string& key, uint64_t max_age);
   std::map<std::string, std::string> active_pack_versions;
   Engine::JournalSink journal_sink;      // mu 保护
   Engine::LogCallback log = [](LogLevel, const std::string& msg) {
