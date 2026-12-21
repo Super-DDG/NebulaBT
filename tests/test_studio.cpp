@@ -27,6 +27,28 @@ std::string tree(const std::string& body) {
   return R"(<root BTCPP_format="4"><BehaviorTree ID="t">)" + body + "</BehaviorTree></root>";
 }
 const auto ok = tree("<AlwaysSuccess/>");
+struct ModelAction : NebulaAction {
+  BT::PortsList providedPorts() const override {
+    return {BT::InputPort<int>("speed", 123456, "PRIVATE_DEFAULT"),
+            BT::OutputPort<int>("distance")};
+  }
+  BT::NodeStatus start(NebulaCtx&, const Done&) override { return BT::NodeStatus::SUCCESS; }
+};
+void models() {
+  Engine e;
+  e.registerAction("Drive", std::make_shared<ModelAction>());
+  StudioRecorder off;
+  off.capture(e);
+  CHECK(!off.report()["frames"][0].contains("action_models"));
+  StudioOptions options;
+  options.publish_action_models = true;
+  StudioRecorder on(1, options);
+  on.capture(e);
+  auto data = on.report()["frames"][0]["action_models"];
+  CHECK(data.size() == 1 && data[0][0] == "Drive" && data[0][1].size() == 2);
+  CHECK(data.dump().find("PRIVATE_DEFAULT") == std::string::npos);
+  CHECK(data.dump().find("123456") == std::string::npos);
+}
 void record() {
   Engine e(std::make_shared<VirtualClock>());
   StudioRecorder capture(2);
@@ -150,6 +172,7 @@ void manual() {
 }
 } // namespace
 int main() {
+  models();
   record();
   manual();
   board();

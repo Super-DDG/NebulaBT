@@ -49,6 +49,7 @@ jobs:
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_canvas.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_debugger.py
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_workspace.py build/tests/nebulabt_studio_group
+          STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_diagnostics.py
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_live.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_native.py build/studio_host
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_standalone.py build/studio_host

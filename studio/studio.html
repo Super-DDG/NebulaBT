@@ -720,7 +720,12 @@
       <div class="sp"></div>
       <button id="freeze" hidden>暂停画面</button><small id="source"></small
       ><button id="open">打开记录</button
-      ><input type="file" accept=".json,application/json" id="file" hidden />
+      ><input type="file" id="baseFile" accept=".json" hidden /><input
+        type="file"
+        accept=".json,application/json"
+        id="file"
+        hidden
+      />
       <button id="watch">跟踪文件</button><button class="primary" id="export">导出 JSON</button>
     </header>
     <main>
@@ -1543,6 +1548,7 @@
         frames = next;
         index = live || !d.demo ? frames.length - 1 : Math.min(2, frames.length - 1);
         if (!live) {
+          baseline = null;
           watches.clear();
           selected = '';
           tab = d.board_demo ? 5 : 0;
@@ -1763,6 +1769,355 @@
         $('details').innerHTML = html;
       }
 
+      // Every wait edge belongs to one snapshot. Never combine edges across frames.
+      function cyclesIn(tasks) {
+        const edges = new Map(
+          tasks.map((t) => [
+            t.task_id,
+            [...new Set((t.waiting_for || []).map((w) => w.blocked_by).filter(Boolean))],
+          ]),
+        );
+        const done = new Set(),
+          cycles = [];
+        for (const root of edges.keys()) {
+          if (done.has(root)) continue;
+          const stack = [],
+            open = new Map();
+          function enter(id) {
+            open.set(id, stack.length);
+            stack.push({ id, remaining: edges.get(id)?.slice() || [] });
+          }
+          enter(root);
+          while (stack.length) {
+            const top = stack.at(-1);
+            if (!top.remaining.length) {
+              done.add(top.id);
+              open.delete(top.id);
+              stack.pop();
+              continue;
+            }
+            const next = top.remaining.pop();
+            if (open.has(next)) cycles.push([...stack.slice(open.get(next)).map((n) => n.id), next]);
+            else if (!done.has(next)) enter(next);
+          }
+        }
+        return cycles;
+      }
+      const analysisCache = new WeakMap();
+      function analyze(samples) {
+        if (analysisCache.has(samples)) return analysisCache.get(samples);
+        const start = samples[0].ms,
+          span = samples.at(-1).ms - start;
+        const findings = [],
+          lanes = new Map(),
+          stats = new Map(),
+          changes = [],
+          seen = new Set();
+        let prior = new Map(),
+          unavailable = 0;
+        samples.forEach((f, i) => {
+          const time = f.ms - start,
+            now = new Map();
+          function add(kind, task, message, tip, node = null) {
+            const key = JSON.stringify([kind, task, message, node]);
+            if (seen.has(key)) return;
+            seen.add(key);
+            findings.push({ kind, task, message, tip, frame: i, time, node });
+          }
+          for (const cycle of cyclesIn(f.tasks))
+            add(
+              '循环等待风险',
+              cycle[0],
+              cycle.join(' → '),
+              '核对各任务持有、预留和申请资源的顺序。单帧环路不能证明死锁。',
+            );
+          f.list.forEach((t, j) => {
+            const id = t.task_id || t.name,
+              key = JSON.stringify([t.group || '', t.group ? t.name : t.task_id]);
+            if (!lanes.has(key))
+              lanes.set(key, { name: t.group ? t.group + ' / ' + t.name : id, segments: [] });
+            const segments = lanes.get(key).segments,
+              last = segments.at(-1);
+            const end = (samples[i + 1]?.ms ?? f.ms) - start;
+            if (last && last.state === t.state && last.last === i - 1 && last.id === id) {
+              last.end = end;
+              last.last = i;
+            } else segments.push({ id, state: t.state, start: time, end, frame: i, last: i, row: j });
+            if (['FAILED', 'REJECTED'].includes(t.state)) {
+              const failure = t.errors?.at(-1),
+                event = t.log
+                  ?.slice()
+                  .reverse()
+                  .find((e) => e.to === 'FAILURE' || e.code);
+              const path = event?.path || failure?.node || event?.node;
+              const trail = (t.log || [])
+                .filter((e) => e.event === 'node_status' && e.path && e.to)
+                .slice(-5)
+                .map((e) => String(e.path) + ' ' + String(e.to));
+              const failed = flatten(t.tree).filter(
+                (x) => path && (x.node.path === path || x.node.name === path),
+              );
+              const code = failure?.code || t.outcome_code || event?.code || t.state;
+              add(
+                '任务异常',
+                id,
+                [code, path].filter(Boolean).join(' · '),
+                trail.length
+                  ? '最近节点变化：' + trail.join(' → ')
+                  : '查看该帧任务详情、失败码及最后记录的失败节点。',
+                failed.length === 1 ? failed[0].key : null,
+              );
+            }
+          });
+          for (const t of f.tasks) {
+            const id = t.task_id,
+              prev = prior.get(id);
+            const continuous = prev && !(t.elapsed_ms < prev.elapsed_ms);
+            now.set(id, t);
+            if (t.inspection_error) unavailable++;
+            for (const w of t.waiting_for || []) {
+              const reason =
+                w.reason === 'RESOURCE_RESERVED'
+                  ? '预留'
+                  : w.reason === 'RESOURCE_HELD'
+                    ? '占用'
+                    : w.reason;
+              add(
+                '资源等待',
+                id,
+                [w.resource, reason, w.blocked_by].filter(Boolean).join(' · '),
+                '查看资源持有者和队列，确认释放条件。',
+              );
+            }
+            for (const [field, label] of [
+              ['waiting_signals', '信号'],
+              ['waiting_events', '事件'],
+            ]) {
+              for (const topic of t[field] || [])
+                add('外部等待', id, label + ' · ' + topic, '确认发布端与订阅主题。正常等待也会显示。');
+            }
+            if (continuous && prev.blackboard && t.blackboard) {
+              for (const k of Object.keys(t.blackboard))
+                if (
+                  Object.hasOwn(prev.blackboard, k) &&
+                  !sameValue(prev.blackboard[k], t.blackboard[k])
+                )
+                  changes.push({ task: id, key: k, frame: i, time });
+            }
+            if (!t.tree) continue;
+            for (const { key: pos, node: n } of flatten(t.tree)) {
+              const key = watchId(t, pos, n);
+              if (!Number.isFinite(n.running_ms) && !Number.isFinite(n.attempts)) continue;
+              const attempts = Number.isFinite(n.attempts) ? n.attempts : 0,
+                ms = Number.isFinite(n.running_ms) ? n.running_ms : 0;
+              let r = stats.get(key);
+              if (!r || !continuous || r.frame !== i - 1 || attempts < r.attempts || ms < r.ms) {
+                r = { task: id, path: n.path || n.name || n.type, node: pos, window: [] };
+                stats.set(key, r);
+              }
+              // The runtime counters are cumulative. Never sum repeated snapshots.
+              r.frame = i;
+              r.ms = ms;
+              r.attempts = attempts;
+              r.window.push({ time, attempts });
+              while (r.window.length && time - r.window[0].time > 1000) r.window.shift();
+              const delta = attempts - r.window[0].attempts;
+              if (delta >= 5 && time > r.window[0].time && !r.flagged) {
+                add(
+                  '高频尝试',
+                  id,
+                  r.path + ' · ' + (time - r.window[0].time) + ' ms 内增加 ' + delta + ' 次',
+                  '检查重试间隔及循环节点。高频调用不一定是重试。',
+                  pos,
+                );
+                r.flagged = true;
+              }
+            }
+          }
+          prior = now;
+        });
+        const nodes = [...stats.values()]
+          .map(({ window, flagged, ...entry }) => entry)
+          .sort((a, b) => b.ms - a.ms);
+        const result = {
+          format: 'nebulabt.diagnostics/1',
+          frames: samples.length,
+          span_ms: span,
+          inspection_errors: unavailable,
+          findings,
+          nodes,
+          changes,
+          lanes: [...lanes.values()],
+        };
+        analysisCache.set(samples, result);
+        return result;
+      }
+      let baseline = null,
+        diagnosticLinks = [];
+      function compareRuns(report) {
+        if (!baseline) return [];
+        const key = (n) => JSON.stringify([n.task, n.node, n.path]);
+        const old = new Map(baseline.nodes.map((n) => [key(n), n]));
+        return report.nodes
+          .filter((n) => old.has(key(n)))
+          .map((n) => ({
+            ...n,
+            baseline_ms: old.get(key(n)).ms,
+            delta_ms: Math.round(10 * (n.ms - old.get(key(n)).ms)) / 10,
+          }))
+          .sort((a, b) => b.delta_ms - a.delta_ms);
+      }
+      function analysisPanel() {
+        const r = analyze(frames),
+          comparison = compareRuns(r);
+        diagnosticLinks = [];
+        function locate(entry, label, view = 0) {
+          const i = diagnosticLinks.push({ ...entry, view }) - 1;
+          return btn('locate:' + i, label, 'link');
+        }
+        const pct = (ms) => (r.span_ms ? (ms * 100) / r.span_ms : 0);
+        const visible = r.findings.slice().sort((a, b) => {
+          const priority = ['循环等待风险', '任务异常', '高频尝试', '资源等待', '外部等待'];
+          return priority.indexOf(a.kind) - priority.indexOf(b.kind) || a.time - b.time;
+        });
+        const latest = frames.at(-1);
+        $('view').innerHTML =
+          `<div class="row wrap"><h2>窗口诊断</h2><span class="sp"></span>${btn('baseline', baseline ? '更换基线' : '对比记录')}${baseline ? btn('removeBase', '清除对比') : ''}${btn('diagnosticExport', '下载诊断报告', 'primary')}</div>
+          <small>${r.frames} 帧 · ${fmt(r.span_ms)} · ${r.inspection_errors} 次节点采集失败 · ${esc(data.dropped || 0)} 帧已移出窗口</small>
+          ${Array.isArray(latest.action_models) && latest.action_models.length ? `<div class="card">发现 ${latest.action_models.length} 个业务节点 ${btn('adoptModels', '加入编辑器')}</div>` : latest.models_omitted ? '<p>本帧未采集完整节点模型</p>' : ''}
+          <div class="row wrap" style="margin:14px 0">${[
+            ['异常', visible.filter((e) => e.kind === '任务异常').length],
+            ['等待环', visible.filter((e) => e.kind === '循环等待风险').length],
+            ['高频尝试', visible.filter((e) => e.kind === '高频尝试').length],
+            ['黑板变化', r.changes.length],
+          ]
+            .map(
+              ([k, v]) =>
+                `<div class="card" style="flex:1;margin:0"><small>${k}</small><h2 style="margin:6px 0;color:${v ? 'var(--amber)' : 'var(--mint)'}">${v}</h2></div>`,
+            )
+            .join('')}</div>
+          <h3>排查线索 · ${visible.length}</h3>
+          ${
+            visible
+              .slice(0, 30)
+              .map(
+                (e) =>
+                  `<div class="card"><div class="row wrap"><b style="color:${['资源等待', '外部等待'].includes(e.kind) ? 'var(--dim)' : 'var(--amber)'}">${esc(e.kind)}</b>${locate(e, e.task + ' · ' + fmt(e.time), e.node == null ? 0 : 1)}</div><code>${esc(e.message)}</code><br><small>${esc(e.tip)}</small></div>`,
+              )
+              .join('') || '<p>当前窗口未检测到规则命中。</p>'
+          }
+          <h3>执行甘特图 · ${r.lanes.length} 条任务轨迹</h3>
+          <div class="row wrap">${['RUNNING', 'QUEUED', 'SUCCEEDED', 'FAILED', 'PENDING'].map((k) => `<small>${dot(k)} ${k}</small>`).join('')}</div>
+          <div class="row"><small>0 ms</small><span class="sp"></span><small>${fmt(r.span_ms)}</small></div>
+          ${r.lanes.map((l) => `<div class="lane"><button class="plain" disabled title="${esc(l.name)}">${esc(l.name)}</button><div class="track">${l.segments.map((s) => `<button data-act="jump:${s.frame}:${s.row}" title="${esc(s.state)} · ${fmt(s.start)} – ${fmt(s.end)}" style="left:${Math.min(99, pct(s.start))}%;width:${Math.max(1, pct(s.end - s.start))}%;background:${color(s.state)}"></button>`).join('')}<span class="cursor" style="left:${pct(frame.ms - frames[0].ms)}%"></span></div></div>`).join('')}
+          <h3>节点累计耗时 · 前 20</h3><small>最近连续采样段的末次累计值，包含已结束的 RUNNING 区间。父子耗时可能重叠。</small>
+          ${
+            r.nodes
+              .slice(0, 20)
+              .map(
+                (n) =>
+                  `<div class="row wrap">${locate(n, n.task + ' / ' + n.path, 1)}<span class="sp"></span>${fmt(n.ms)} · ${n.attempts} 次</div>`,
+              )
+              .join('') || '<p>需要包含行为树和节点统计的记录。</p>'
+          }
+          ${
+            baseline
+              ? `<h3>基线对比 · ${comparison.length} 个匹配节点</h3><small>基线 ${fmt(baseline.span_ms)} · 当前 ${fmt(r.span_ms)} · 累计值差额，未按运行时长归一化</small>${comparison
+                  .slice(0, 20)
+                  .map(
+                    (n) =>
+                      `<div class="row wrap">${locate(n, n.task + ' / ' + n.path, 1)}<span class="sp"></span>${fmt(n.baseline_ms)} → ${fmt(n.ms)} (${n.delta_ms > 0 ? '+' : ''}${n.delta_ms} ms)</div>`,
+                  )
+                  .join('')}`
+              : ''
+          }
+          <h3>黑板变化 · ${r.changes.length}</h3>${
+            r.changes
+              .slice(-30)
+              .reverse()
+              .map((c) => locate(c, c.task + ' / ' + c.key + ' · ' + fmt(c.time), 5))
+              .join(' ') || '<small>相邻帧没有可比较的字段变化。</small>'
+          }`;
+        $('legend').textContent =
+          '覆盖整个采样窗口 · 点击线索跳到原帧 · 甘特图颜色延续到下一采样点 · 报告包含全部线索';
+      }
+      function analysisAction(op, i) {
+        if (op === 'locate') {
+          const target = diagnosticLinks[i],
+            f = frames[target.frame];
+          const row = f.list.findIndex((t) => (t.task_id || t.name) === target.task);
+          tab = target.view;
+          treeFocus = target.node ?? 0;
+          jump(target.frame, row);
+          $('details').scrollTop = 0;
+          $('view').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+        if (op === 'diagnosticExport') {
+          const r = analyze(frames);
+          save(
+            'diagnostics.json',
+            JSON.stringify(
+              {
+                ...r,
+                dropped: data.dropped || 0,
+                baseline_span_ms: baseline?.span_ms,
+                comparison: compareRuns(r),
+              },
+              null,
+              2,
+            ),
+          );
+        }
+        if (op === 'baseline') {
+          freeze();
+          $('baseFile').value = '';
+          $('baseFile').click();
+        }
+        if (op === 'removeBase') {
+          baseline = null;
+          render();
+        }
+        if (op === 'adoptModels') {
+          try {
+            const incoming = validateModels(frames.at(-1).action_models);
+            let added = 0;
+            for (const [tag, ports] of incoming)
+              if (!models.has(tag)) {
+                models.set(tag, ports);
+                added++;
+              }
+            scheduleDraft();
+            notice('已添加 ' + added + ' 个业务节点，保留已有定义');
+          } catch (e) {
+            notice(e.message);
+          }
+        }
+      }
+      $('baseFile').onchange = async (e) => {
+        try {
+          const file = e.target.files[0];
+          if (!file) return;
+          const d = JSON.parse(await file.text());
+          if (d.format !== 'nebulabt.studio/1' || !Array.isArray(d.frames) || !d.frames.length)
+            throw Error('请选择 Studio 运行记录');
+          const samples = d.frames.map((f, i) => {
+            if (
+              !Number.isFinite(f.ms) ||
+              (i && f.ms < d.frames[i - 1].ms) ||
+              !Array.isArray(f.tasks) ||
+              !Array.isArray(f.groups)
+            )
+              throw Error('基线帧无效');
+            return { ...f, list: normalize(f) };
+          });
+          const result = analyze(samples);
+          baseline = { nodes: result.nodes, span_ms: result.span_ms };
+          if (tab === 6 && !editing) render();
+        } catch (e) {
+          notice(e.message);
+        }
+      };
+
       function timeline() {
         const start = frames[0].ms,
           span = frames.at(-1).ms - start;
@@ -1826,7 +2181,7 @@
         leftPanel();
         $('tabs').innerHTML =
           '<nav class="wrap">' +
-          ['工作流', '行为树', '资源', '事件', '指标', '黑板']
+          ['工作流', '行为树', '资源', '事件', '指标', '黑板', '诊断']
             .map((v, i) => btn('tab:' + i, v, i === tab ? 'on' : ''))
             .join('') +
           '</nav><div class="sp"></div>' +
@@ -1906,6 +2261,7 @@
           boardPanel(current);
           $('legend').textContent = '只读 · 仅显示宿主明确允许的字段 · 曲线按采样帧排列';
         }
+        if (tab === 6) analysisPanel();
         timeline();
       }
       function zoomButtons() {
@@ -1971,6 +2327,8 @@
           render();
           return;
         }
+        if (['locate', 'baseline', 'removeBase', 'diagnosticExport', 'adoptModels'].includes(op))
+          return analysisAction(op, i);
         if (op === 'changes') {
           onlyChanges = !onlyChanges;
           render();
@@ -1991,7 +2349,10 @@
           treeFocus = i;
           render();
         }
-        if (op === 'jump') jump(i, Number(extra));
+        if (op === 'jump') {
+          if (tab === 6) tab = 0;
+          jump(i, Number(extra));
+        }
         if (op === 'blocked') {
           const id = rows.indexOf(blockedTask());
           if (id < 0) return notice('当前帧没有资源阻塞');

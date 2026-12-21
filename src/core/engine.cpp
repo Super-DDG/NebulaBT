@@ -286,6 +286,7 @@ void Engine::registerAction(const std::string& registrationId,
   std::lock_guard<std::mutex> lk(core_->create_mu);
   core_->factory.registerNodeType<detail::BridgeNode>(
       registrationId, std::move(ports), action, core_.get());
+  core_->registered_actions.insert(registrationId);
 }
 
 TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {

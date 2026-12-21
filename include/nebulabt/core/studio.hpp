@@ -11,6 +11,8 @@ struct StudioOptions {
   std::map<std::string, std::vector<std::string>> blackboard_keys;
   std::size_t max_value_bytes = 4096;
   std::chrono::milliseconds inspection_timeout{150};
+  /// Publish registered action names and port signatures, never descriptions or defaults.
+  bool publish_action_models = false;
 };
 /// One recorder per engine. Serialize access on the host, outside scheduler callbacks.
 class StudioRecorder {

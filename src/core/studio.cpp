@@ -211,6 +211,37 @@ void StudioRecorder::capture(const Engine& engine,
                      {"metrics", std::move(metrics)},
                      {"events", std::move(messages)},
                      {"event_stats", engine.eventStats()}});
+  if (options_.publish_action_models) {
+    // Skip a busy registry instead of blocking tree creation or publishing partial models.
+    std::unique_lock<std::mutex> guard(core->create_mu, std::try_to_lock);
+    auto& frame = frames_.back();
+    if (!guard.owns_lock())
+      frame["models_omitted"] = "busy";
+    else {
+      Json models = Json::array();
+      size_t bytes = 0;
+      for (const auto& name : core->registered_actions) {
+        Json ports = Json::array();
+        const auto& manifest = core->factory.manifests().at(name);
+        for (const auto& [key, port] : manifest.ports) {
+          const auto direction = port.direction() == BT::PortDirection::INPUT    ? "input_port"
+                                 : port.direction() == BT::PortDirection::OUTPUT ? "output_port"
+                                                                                 : "inout_port";
+          ports.push_back(
+              {{"name", key}, {"type", port.typeName()}, {"direction", direction}, {"value", ""}});
+        }
+        Json model = Json::array({name, std::move(ports)});
+        bytes += model.dump(-1, ' ', false, Json::error_handler_t::replace).size() + 1;
+        if (bytes > 65536)
+          break;
+        models.push_back(std::move(model));
+      }
+      if (bytes > 65536)
+        frame["models_omitted"] = "size";
+      else
+        frame["action_models"] = std::move(models);
+    }
+  }
   if (frames_.size() > capacity_) {
     frames_.pop_front();
     ++dropped_;

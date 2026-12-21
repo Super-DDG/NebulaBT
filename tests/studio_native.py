@@ -35,6 +35,12 @@ with subprocess.Popen([host], stdin=subprocess.PIPE, stdout=subprocess.PIPE, tex
                 expect(page.locator("#source")).to_contain_text("已连接")
                 for task in ("Conveyor", "Inspection"):
                     expect(page.locator("body")).to_contain_text(task)
+            page.click("#freeze")
+            page.click('[data-act="tab:6"]')
+            page.click('[data-act="adoptModels"]')
+            page.click("#editor")
+            page.click('[data-add="InspectPart"]')
+            expect(page.locator("#fields")).to_contain_text("station")
             app.stdin.write("\n")
             app.stdin.flush()
             new_url = app.stdout.readline().strip()

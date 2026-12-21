@@ -89,11 +89,12 @@ struct Engine::StudioServer {
   std::string authority, path = sessionPath(), url, page;
   std::atomic<bool> stopping{false};
   std::thread worker;
-  StudioRecorder recorder{1};
+  StudioRecorder recorder;
   uint64_t sequence = 0, bad = 0;
   uint16_t port;
 
-  StudioServer(const Engine& engine, uint16_t requested) : port(requested) {
+  StudioServer(const Engine& engine, uint16_t requested, const StudioOptions& options)
+      : recorder(1, options), port(requested) {
     listener.reset(socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0));
     check(listener.fd, "Studio socket");
     int reuse = 1;
@@ -247,13 +248,20 @@ struct Engine::StudioServer {
 
 std::string Engine::enableStudio(uint16_t port) {
   if (!studio_)
-    studio_ = std::make_shared<StudioServer>(*this, port);
-  else if (port && port != studio_->port)
+    return enableStudio(port, StudioOptions{});
+  if (port && port != studio_->port)
     throw std::logic_error("Disable Studio before changing ports");
+  return studio_->url;
+}
+std::string Engine::enableStudio(uint16_t port, const StudioOptions& options) {
+  if (studio_)
+    throw std::logic_error("Disable Studio before changing options");
+  studio_ = std::make_shared<StudioServer>(*this, port, options);
   return studio_->url;
 }
 #else
 namespace nebulabt {
+std::string Engine::enableStudio(uint16_t port, const StudioOptions&) { return enableStudio(port); }
 std::string Engine::enableStudio(uint16_t) {
   throw std::runtime_error("Studio requires Linux and NEBULABT_WITH_STUDIO=ON");
 }

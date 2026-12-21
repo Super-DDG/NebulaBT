@@ -50,6 +50,12 @@ In a live or recorded tree, choose 设置观察断点 on a node. Optional status
 
 Open 工程 in the editor. Save the workspace to retain file tabs, tree layouts, model metadata and task dependencies. The optional local draft is scoped to the current browser origin. Exporting a task group resolves explicit SubTree references across documents. See the [workspace guide](../studio/README.md) and the [trusted fixture consumer](../tests/studio_group.cpp).
 
+## M08.5 window diagnostics
+
+Choose 诊断 to inspect the entire retained window. Wait cycles are evaluated per frame. Attempt bursts require at least five additional attempts within a positive interval of at most one second. Both rules provide investigation leads. Compare another recording using stable task IDs and identical tree paths and node indices. The JSON report omits raw blackboard values but includes names and paths.
+
+To share registered action signatures with the editor, set StudioOptions::publish_action_models and call engine.enableStudio(8765, options). This is disabled by default. See the [worked example](../studio/README.md).
+
 ## Capture a running host
 
 ```cpp

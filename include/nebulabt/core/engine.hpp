@@ -27,6 +27,8 @@ class Tree; // 前向声明(全局 ::BT),仅用于 Engine 私有成员的 shared
 
 namespace nebulabt {
 
+struct StudioOptions;
+
 enum class LogLevel { Info, Warn, Error };
 
 /// 引擎资源上限(M4):0 = 不限。嵌入式/长期运行服务建议显式设置,
@@ -80,6 +82,8 @@ public:
   /// Start read-only local monitoring and return the private browser URL.
   /// Call from the host thread. Port 0 selects a free port. Throws on startup failure.
   std::string enableStudio(uint16_t port = 8765);
+  /// Configure a new session. Disable the existing server before changing options.
+  std::string enableStudio(uint16_t port, const StudioOptions& options);
   void disableStudio() noexcept;
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;

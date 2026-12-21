@@ -573,7 +573,8 @@ static void test_retry_budget() {
   auto failer = std::make_shared<Failer>();
   engine.registerAction("Failer", failer);
 
-  const int budgetMs = static_cast<int>(80 * std::max(1.0, envScale()));
+  // Cap calibration below the 99 x 20 ms needed to exhaust the attempt limit.
+  const int budgetMs = static_cast<int>(80 * std::min(10.0, std::max(1.0, envScale())));
   const auto t0 = std::chrono::steady_clock::now();
   char xml[256];
   std::snprintf(xml, sizeof(xml), R"(

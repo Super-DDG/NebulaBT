@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.16.4-rc.1] - Unreleased
+
+- Studio M08.5 adds sampled wait-cycle and attempt-rate diagnostics, task timelines, baseline comparisons and JSON reports.
+- Add opt-in action port discovery through StudioOptions and the configured enableStudio overload. Rebuild C++ consumers for the updated options layout.
+
 ## Studio M08.4 - Unreleased
 
 - Save multi-file workspaces, import action and condition port models, navigate subtree references and export validated task dependencies to a host.

@@ -124,3 +124,34 @@ macOS 可用 Command 替代 Ctrl。输入框使用浏览器原生快捷键。复
 “导出任务组”生成 `task-group.json`，格式为 `nebulabt.task-group/1`。每个任务包含 name、xml、depends_on。多树文件需在 root 上指定 main_tree_to_execute。导出会递归收集引用的 BehaviorTree，生成独立 XML。仅支持工程内显式 SubTree 引用，不解析外部 include。单文件“导出 XML”仍保留原始文档。
 
 [端到端测试宿主](../tests/studio_group.cpp)展示如何把可信的任务组 JSON 转为 C++ TaskGroup 并调用 Engine::submitGroup。导出不会自动部署到设备。业务端仍需配置资源、超时和失败策略，运行前应验证自定义节点及输入参数。
+
+## M08.5 窗口诊断
+
+进入“运行诊断”→“诊断”。可先执行 `nebula studio demo.html`，在浏览器打开生成的记录。查看 Dispatch 的失败码、Inspect 等待的资源，点击线索旁的任务名回到对应帧。窗口诊断覆盖已载入的全部帧，即使时间线停在较早位置也会包含后续帧。
+
+- **等待关系**按每一帧独立计算。循环等待表示同一帧存在有向环，资源预留和短暂交接也可能形成环。结合资源页和后续帧确认是否持续阻塞。外部信号与事件等待只作为线索。
+- **高频尝试**在不超过 1000 ms 的正时间窗口内，节点尝试次数增加至少 5 次时提示。计数器重置、任务消失或采集断开会切断统计。周期性业务也可能触发提示。仅采样到一次的动作不能据此判定重试频率。
+- **异常回溯**优先展示失败码和可用的失败位置。宿主设置 `TaskSpec::trace_nodes` 后可显示日志尾部最多 5 条节点变化。日志可能被截断，最近的失败不一定是根因。
+- **甘特图**合并相邻同状态样本，点击色块回到首次采样。色块延伸到下一采样点，不能表示精确的调度时间。
+- **节点排行**使用最近连续观测段最后一次累计的 running_ms，不叠加多帧计数。它只统计已结束的 RUNNING 区间。父子耗时可能重叠，不代表 CPU 时间。同步动作或缺失统计可能显示零。
+- **对比记录**选择另一份 Studio 运行记录作为基线，按相同任务 ID、节点序号和路径匹配。差额为当前累计值减去基线值，不按时长或调用次数归一化。跨次比较时请指定稳定的任务 ID。
+- **黑板变化**只比较同一任务相邻帧中都存在的顶层字段。点击跳到黑板视图。字段新增、缺失或未采集不会算作变化。
+- **下载诊断报告**生成 `diagnostics.json`，格式 `nebulabt.diagnostics/1`。包含去重后的线索、帧索引（从 0 开始）、相对时间、节点累计值、对比结果、黑板字段名和轨迹，不包含原始黑板值。任务名、节点路径、资源名、主题与错误码仍可能包含业务信息，分享前请检查。
+
+### 发现宿主中的业务节点
+
+默认关闭。Linux 程序先注册业务动作，再按需开启元数据发布。
+
+```cpp
+#include <nebulabt/core/engine.hpp>
+#include <nebulabt/core/studio.hpp>
+#include <iostream>
+
+nebulabt::Engine engine;
+// 在此调用 registerAction 或 registerBlockingAction。
+nebulabt::StudioOptions options;
+options.publish_action_models = true;
+std::cout << engine.enableStudio(8765, options) << std::endl;
+```
+
+在“诊断”点击“加入编辑器”，随后切到“行为树编辑”查看业务节点。工作区已有的同名节点会保留。仅发布注册 ID、端口名、方向和类型，不发送端口默认值或说明。注册表繁忙或元数据超过 64 KiB 时整帧略过模型，下一次采样会再尝试。导入要求与 M08.4 节点模型相同的命名规则。自定义录制器可传入同一份 options。变更服务配置前请先 disableStudio()。默认的 enableStudio() 仍可直接使用。
