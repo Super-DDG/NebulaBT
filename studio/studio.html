@@ -635,6 +635,74 @@
       #watchError {
         color: var(--amber);
       }
+      #work {
+        display: none;
+        overflow-x: auto;
+        gap: 6px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--line);
+        background: #10151d;
+        flex: none;
+      }
+      body.edit:not(.sim) #work {
+        display: flex;
+      }
+      #work button {
+        white-space: nowrap;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: none;
+        font-size: 12px;
+      }
+      #projectDialog {
+        width: 880px;
+        max-width: 94vw;
+        max-height: 90vh;
+        overflow: auto;
+      }
+      #projectDialog .row {
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      #projectDialog input,
+      #projectDialog select {
+        width: auto;
+        max-width: 100%;
+        margin: 0;
+      }
+      #projectDialog label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 4px;
+      }
+      #projectError {
+        color: var(--amber);
+      }
+      #dag {
+        overflow: auto;
+        min-height: 90px;
+        max-height: 270px;
+        background: #0c1017;
+        border: 1px solid var(--line);
+        padding: 8px;
+        border-radius: 10px;
+        margin-bottom: 14px;
+      }
+      #dag button {
+        position: absolute;
+        width: 156px;
+        height: 56px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #requires {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
     </style>
   </head>
   <body>
@@ -658,12 +726,62 @@
     <main>
       <aside id="left"></aside>
       <section>
+        <div id="work"></div>
         <div id="tabs" class="bar"></div>
         <div id="view"></div>
         <div id="legend" class="legend"></div>
       </section>
       <article id="details"></article>
     </main>
+    <dialog id="projectDialog">
+      <div class="row">
+        <h2>工程工作区</h2>
+        <input id="projectName" aria-label="工程名称" /><span class="sp"></span
+        ><button id="closeProject">返回画布</button>
+      </div>
+      <div class="row">
+        <button id="saveProject" class="primary">下载工程</button
+        ><button id="chooseProject">打开工程</button
+        ><input hidden type="file" id="projectInput" accept=".json" />
+        <select id="template" aria-label="工程模板">
+          <option value="simple">基础行为树</option>
+          <option value="flow">双任务流程</option></select
+        ><button id="newProject">新建工程</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="autoSave" />本机自动保存</label
+        ><button id="restoreDraft">恢复草稿</button
+        ><small id="draftStatus">本机仅保留一份草稿，请定期下载工程</small>
+      </div>
+      <hr />
+      <div class="row">
+        <strong id="currentFile"></strong><button id="renameFile">重命名文件</button
+        ><button id="deleteFile">删除文件</button><small>文件名独立于树 ID</small>
+      </div>
+      <div class="row">
+        <h2>业务节点</h2>
+        <button id="chooseModel">导入节点模型</button
+        ><input hidden type="file" id="modelInput" accept=".xml" /><small id="modelCount"></small
+        ><small>TreeNodesModel · Action / Condition</small>
+      </div>
+      <hr />
+      <div class="row">
+        <h2>任务依赖 DAG</h2>
+        <span class="sp"></span><button id="exportGroup" class="primary">导出任务组</button>
+      </div>
+      <div id="dag"></div>
+      <div class="row">
+        <input id="jobName" placeholder="任务 ID" aria-label="任务 ID" /><select
+          id="jobFile"
+          aria-label="任务文件"
+        ></select
+        ><button id="commitJob" class="primary">添加任务</button><button id="clearJob">清空选择</button
+        ><button id="removeJob">删除任务</button>
+      </div>
+      <small>前置任务 · 点击图中任务编辑依赖</small>
+      <div id="requires"></div>
+      <p id="projectError" role="alert"></p>
+    </dialog>
     <footer>
       <div class="row">
         <h2>执行时间线</h2>
@@ -772,6 +890,7 @@
       }
       function enterSimulation() {
         if (sim) return;
+        saveDraft();
         try {
           const { trees, tree } = parseXML(),
             errors = checkXML(trees);
@@ -840,18 +959,18 @@
         const mock = sim.mocks.get(id) || { result: 'SUCCESS', ms: 0, write: {} };
         $('details').innerHTML =
           `<h2>${esc(n.tag)} · #${id + 1}</h2><p class="muted">进入节点前检查断点，留空表示无条件。</p>
-        <label>黑板键<input id="breakKey" placeholder="ready" value="${esc(point?.key)}"></label>
-        <label>等于（JSON 值）<input id="breakValue" value="${esc(JSON.stringify(point ? point.value : true))}"></label>
-        ${btn('setPoint', point ? '更新断点' : '设置断点', 'primary')} ${point ? btn('clearPoint', '移除断点') : ''}
-        ${
-          !n.children.length && !['AlwaysSuccess', 'AlwaysFailure', 'CheckState'].includes(n.tag)
-            ? `<hr><h2>模拟返回</h2>
-        <select id="mockResult">${['SUCCESS', 'FAILURE'].map((s) => `<option ${s === mock.result ? 'selected' : ''}>${s}</option>`).join('')}</select>
-        <label>耗时（虚拟毫秒）<input type="number" min="0" id="mockMs" value="${mock.ms}"></label>
-        <label>执行后写入黑板<textarea id="mockWrite">${esc(JSON.stringify(mock.write))}</textarea></label>${btn('setMock', '保存模拟并重置')}`
-            : ''
-        }
-        <hr><h2>初始黑板</h2><textarea id="initialBoard">${esc(JSON.stringify(sim.initial, null, 2))}</textarea>${btn('setBoard', '应用并重置')}`;
+              <label>黑板键<input id="breakKey" placeholder="ready" value="${esc(point?.key)}"></label>
+              <label>等于（JSON 值）<input id="breakValue" value="${esc(JSON.stringify(point ? point.value : true))}"></label>
+              ${btn('setPoint', point ? '更新断点' : '设置断点', 'primary')} ${point ? btn('clearPoint', '移除断点') : ''}
+              ${
+                !n.children.length && !['AlwaysSuccess', 'AlwaysFailure', 'CheckState'].includes(n.tag)
+                  ? `<hr><h2>模拟返回</h2>
+              <select id="mockResult">${['SUCCESS', 'FAILURE'].map((s) => `<option ${s === mock.result ? 'selected' : ''}>${s}</option>`).join('')}</select>
+              <label>耗时（虚拟毫秒）<input type="number" min="0" id="mockMs" value="${mock.ms}"></label>
+              <label>执行后写入黑板<textarea id="mockWrite">${esc(JSON.stringify(mock.write))}</textarea></label>${btn('setMock', '保存模拟并重置')}`
+                  : ''
+              }
+              <hr><h2>初始黑板</h2><textarea id="initialBoard">${esc(JSON.stringify(sim.initial, null, 2))}</textarea>${btn('setBoard', '应用并重置')}`;
       }
       function simPaint(follow = true) {
         const s = sim.state,
@@ -883,14 +1002,14 @@
         }
         $('left').innerHTML =
           `<h2>仿真黑板</h2><pre class="simValues">${esc(JSON.stringify(s.board, null, 2))}</pre>
-          <h3>断点 · ${sim.points.size}</h3>${[...sim.points].map(([i, p]) => btn('xml:' + i, '#' + (i + 1) + ' ' + sim.nodes[i].tag + (p.key ? ' · ' + p.key : ''), 'item')).join('')}
-          <h3>执行记录 · ${s.trace.length}</h3>${s.trace
-            .slice(-50)
-            .reverse()
-            .map((t) =>
-              btn('xml:' + t.id, t.ms + ' ms · ' + sim.nodes[t.id].tag + ' ' + t.status, 'item'),
-            )
-            .join('')}`;
+                <h3>断点 · ${sim.points.size}</h3>${[...sim.points].map(([i, p]) => btn('xml:' + i, '#' + (i + 1) + ' ' + sim.nodes[i].tag + (p.key ? ' · ' + p.key : ''), 'item')).join('')}
+                <h3>执行记录 · ${s.trace.length}</h3>${s.trace
+                  .slice(-50)
+                  .reverse()
+                  .map((t) =>
+                    btn('xml:' + t.id, t.ms + ' ms · ' + sim.nodes[t.id].tag + ' ' + t.status, 'item'),
+                  )
+                  .join('')}`;
         $('legend').innerHTML =
           `<strong id="simReason">${esc(sim.reason)}</strong><span>${s.elapsed} ms · 虚拟时间</span><span>离线仿真 · 业务动作默认模拟成功</span>`;
         for (const field of $('details').querySelectorAll('input,textarea,select,button'))
@@ -1085,10 +1204,10 @@
           rule = watches.get(id);
         const dialog = document.createElement('dialog');
         dialog.innerHTML = `<h2>观察断点 · ${esc(node.name || node.type)}</h2><p>仅暂停画面，不暂停设备。实时模式下请在保存后回到实时。</p>
-          <label>节点状态<select id="watchState"><option value="">任意状态变化或新尝试</option>${['RUNNING', 'SUCCESS', 'FAILURE', 'IDLE', 'SKIPPED'].map((v) => `<option>${v}</option>`).join('')}</select></label>
-          <label>黑板键（可选）<input id="watchKey" value="${esc(rule?.key)}"></label>
-          <label>等于（JSON 值）<input id="watchValue" value="${esc(JSON.stringify(rule ? rule.value : true))}"></label>
-          <p id="watchError"></p><button id="saveWatch" class="primary">保存断点</button> ${rule ? '<button id="removeWatch">删除断点</button>' : ''} <button id="closeWatch">取消</button>`;
+                <label>节点状态<select id="watchState"><option value="">任意状态变化或新尝试</option>${['RUNNING', 'SUCCESS', 'FAILURE', 'IDLE', 'SKIPPED'].map((v) => `<option>${v}</option>`).join('')}</select></label>
+                <label>黑板键（可选）<input id="watchKey" value="${esc(rule?.key)}"></label>
+                <label>等于（JSON 值）<input id="watchValue" value="${esc(JSON.stringify(rule ? rule.value : true))}"></label>
+                <p id="watchError"></p><button id="saveWatch" class="primary">保存断点</button> ${rule ? '<button id="removeWatch">删除断点</button>' : ''} <button id="closeWatch">取消</button>`;
         document.body.append(dialog);
         $('watchState').value = rule?.status || '';
         dialog.onclose = () => {
@@ -1985,14 +2104,14 @@
       };
 
       let xml = `<root BTCPP_format="4">
-  <BehaviorTree ID="Main">
-    <Sequence>
-      <CheckState key="ready" equals="true"/>
-      <SendCommand topic="pick" command_id="{cid}"/>
-      <WaitForAck command_id="{cid}"/>
-    </Sequence>
-  </BehaviorTree>
-</root>`,
+        <BehaviorTree ID="Main">
+          <Sequence>
+            <CheckState key="ready" equals="true"/>
+            <SendCommand topic="pick" command_id="{cid}"/>
+            <WaitForAck command_id="{cid}"/>
+          </Sequence>
+        </BehaviorTree>
+      </root>`,
         undo = [],
         chosen = 0,
         treeIndex = 0,
@@ -2027,6 +2146,552 @@
         Delay: 'delay_msec="100"',
         Parallel: 'success_count="-1" failure_count="1"',
       };
+
+      const makeFile = (name, xml) => ({ name, xml, views: {}, treeIndex: 0, undo: [], redo: [] });
+      const starter = (id, body = '<Sequence><AlwaysSuccess/></Sequence>') =>
+        `<root BTCPP_format="4"><BehaviorTree ID="${id}">${body}</BehaviorTree></root>`;
+      let files = [makeFile('Main.xml', xml)],
+        activeFile = 0,
+        projectName = 'Nebula',
+        models = new Map(),
+        jobs = [],
+        draftEnabled = false,
+        draftTimer;
+      const draftKey = 'nebulabt.workspace/1';
+      function syncFile() {
+        if (sim) return;
+        const f = files[activeFile];
+        Object.assign(f, { xml, treeIndex, undo, redo });
+        f.views[treeIndex] = { pinned, folded: [...folded], chosen, camera };
+      }
+      function viewForFile() {
+        const f = files[activeFile],
+          v = f.views[treeIndex];
+        chosen = v?.chosen || 0;
+        resetCanvas();
+        if (v) {
+          pinned = { ...v.pinned };
+          folded = new Set(v.folded);
+          camera = v.camera && { ...v.camera };
+        }
+      }
+      function activate(i, saveOld = true) {
+        if (saveOld) syncFile();
+        activeFile = i;
+        ({ xml, treeIndex, undo, redo } = files[i]);
+        viewForFile();
+        filterText = '';
+        renderEditor();
+        scheduleDraft();
+      }
+      function packWorkspace() {
+        syncFile();
+        return JSON.stringify(
+          {
+            format: draftKey,
+            name: projectName,
+            activeFile,
+            files: files.map(({ name, xml, treeIndex, views }) => ({ name, xml, treeIndex, views })),
+            models: [...models],
+            jobs,
+          },
+          null,
+          2,
+        );
+      }
+      function saveDraft() {
+        if (!draftEnabled || sim) return;
+        try {
+          localStorage.setItem(draftKey, packWorkspace());
+          $('draftStatus').textContent = '草稿已保存';
+        } catch {
+          draftEnabled = false;
+          $('autoSave').checked = false;
+          $('draftStatus').textContent = '本地存储不可用，请下载工程';
+        }
+      }
+      function scheduleDraft() {
+        if (!draftEnabled || sim) return;
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(saveDraft, 450);
+      }
+      window.addEventListener('pagehide', saveDraft);
+      const validName = (s) => typeof s === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(s);
+      function validateModels(entries) {
+        const result = new Map();
+        for (const [tag, ports] of entries) {
+          if (
+            !validName(tag) ||
+            result.has(tag) ||
+            [
+              ...controls,
+              ...decorators,
+              'AlwaysSuccess',
+              'AlwaysFailure',
+              'SubTree',
+              'BehaviorTree',
+              'root',
+            ].includes(tag) ||
+            tag in defaults ||
+            !Array.isArray(ports)
+          )
+            throw Error('节点 ID 无效或重复');
+          const names = new Set();
+          for (const p of ports) {
+            if (
+              !validName(p.name) ||
+              names.has(p.name) ||
+              typeof p.value !== 'string' ||
+              typeof p.type !== 'string' ||
+              !['input_port', 'output_port', 'inout_port'].includes(p.direction)
+            )
+              throw Error('端口定义无效');
+            names.add(p.name);
+          }
+          result.set(tag, ports);
+        }
+        return result;
+      }
+      function readModels(text) {
+        if (/<!DOCTYPE/i.test(text)) throw Error('不支持 DOCTYPE');
+        const doc = new DOMParser().parseFromString(text, 'application/xml');
+        const nodes = [...doc.querySelectorAll('TreeNodesModel > Action, TreeNodesModel > Condition')];
+        if (!nodes.length || doc.querySelector('parsererror'))
+          throw Error('需要 TreeNodesModel 中的 Action 或 Condition');
+        return validateModels(
+          nodes.map((n) => [
+            n.getAttribute('ID'),
+            [...n.children].map((p) => ({
+              name: p.getAttribute('name'),
+              type: p.getAttribute('type') || '',
+              direction: p.tagName,
+              value:
+                p.getAttribute('default') ??
+                (p.tagName === 'input_port' ? '' : `{${p.getAttribute('name')}}`),
+            })),
+          ]),
+        );
+      }
+      function layers(tasks, docs = files) {
+        const ids = new Set(tasks.map((t) => t.name));
+        if (
+          ids.size !== tasks.length ||
+          tasks.some(
+            (t) =>
+              !validName(t.name) ||
+              !docs.some((f) => f.name === t.file) ||
+              !Array.isArray(t.depends_on) ||
+              new Set(t.depends_on).size !== t.depends_on.length ||
+              t.depends_on.some((k) => !ids.has(k)),
+          )
+        )
+          throw Error('任务名称重复或依赖、文件无效');
+        const done = new Set(),
+          levels = [];
+        while (done.size < tasks.length) {
+          const level = tasks.filter(
+            (t) => !done.has(t.name) && t.depends_on.every((x) => done.has(x)),
+          );
+          if (!level.length) throw Error('任务依赖形成环，已拒绝修改');
+          levels.push(level);
+          level.forEach((t) => done.add(t.name));
+        }
+        return levels;
+      }
+      function openWorkspace(value) {
+        const p = JSON.parse(value);
+        if (
+          p?.format !== draftKey ||
+          typeof p.name !== 'string' ||
+          !Array.isArray(p.files) ||
+          !Number.isInteger(p.activeFile) ||
+          !p.files[p.activeFile] ||
+          !Array.isArray(p.jobs)
+        )
+          throw Error('工程格式不正确');
+        const names = new Set();
+        const fresh = p.files.map((f) => {
+          if (
+            typeof f.name !== 'string' ||
+            !f.name ||
+            names.has(f.name) ||
+            typeof f.xml !== 'string' ||
+            !Number.isInteger(f.treeIndex) ||
+            f.treeIndex < 0
+          )
+            throw Error('文件记录无效');
+          names.add(f.name);
+          const out = makeFile(f.name, f.xml);
+          out.treeIndex = f.treeIndex;
+          for (const [k, v] of Object.entries(f.views)) {
+            if (
+              !/^\d+$/.test(k) ||
+              !Number.isInteger(v.chosen) ||
+              v.chosen < 0 ||
+              !Array.isArray(v.folded) ||
+              !v.folded.every(Number.isInteger)
+            )
+              throw Error('布局无效');
+            const point = (b) => Number.isFinite(b.x) && Number.isFinite(b.y);
+            if (
+              v.camera &&
+              (!point(v.camera) ||
+                !(v.camera.s >= 0.12 && v.camera.s <= 3) ||
+                !Number.isFinite(v.camera.s))
+            )
+              throw Error('视口无效');
+            const pins = {};
+            for (const [id, b] of Object.entries(v.pinned)) {
+              if (!/^\d+$/.test(id) || !point(b)) throw Error('坐标无效');
+              pins[id] = { x: b.x, y: b.y };
+            }
+            out.views[k] = { ...v, pinned: pins };
+          }
+          return out;
+        });
+        const registry = validateModels(p.models);
+        layers(p.jobs, fresh);
+        if (!confirm('替换当前工作区？请先下载需要保留的工程。')) return;
+        draftEnabled = false;
+        clearTimeout(draftTimer);
+        $('autoSave').checked = false;
+        $('draftStatus').textContent = '已载入工程，自动保存已关闭';
+        files = fresh;
+        models = registry;
+        jobs = p.jobs;
+        projectName = p.name;
+        clip = [];
+        activate(p.activeFile, false);
+      }
+      function treeLibrary() {
+        syncFile();
+        const lib = new Map();
+        files.forEach((f, file) => {
+          if (/<!DOCTYPE/i.test(f.xml)) throw Error(f.name + ' 含 DOCTYPE');
+          const doc = new DOMParser().parseFromString(f.xml, 'application/xml');
+          const trees = [...doc.documentElement.children].filter((t) => t.tagName === 'BehaviorTree');
+          if (
+            doc.documentElement.tagName !== 'root' ||
+            !trees.length ||
+            doc.querySelector('parsererror')
+          )
+            throw Error(f.name + ' XML 无效');
+          trees.forEach((tree, index) => {
+            const id = tree.getAttribute('ID');
+            if (!id || lib.has(id)) throw Error('树 ID 缺失或重复：' + id);
+            lib.set(id, {
+              tree,
+              file,
+              index,
+              main: doc.documentElement.getAttribute('main_tree_to_execute'),
+            });
+          });
+        });
+        return lib;
+      }
+      function bundle(lib, file) {
+        const entries = [...lib].filter(([, t]) => t.file === file);
+        const main = entries[0][1].main || (entries.length === 1 ? entries[0][0] : null);
+        if (!entries.some(([id]) => id === main))
+          throw Error(files[file].name + ' 需要有效的 main_tree_to_execute');
+        const result = document.implementation.createDocument(null, 'root'),
+          root = result.documentElement;
+        root.setAttribute('BTCPP_format', '4');
+        root.setAttribute('main_tree_to_execute', main);
+        const seen = new Set(),
+          path = new Set();
+        function visit(id) {
+          if (path.has(id)) throw Error('子树循环引用：' + id);
+          if (seen.has(id)) return;
+          const node = lib.get(id)?.tree;
+          if (!node) throw Error('找不到子树：' + id);
+          const problems = checkXML([node]);
+          if (problems.length) throw Error(id + ' · ' + problems[0]);
+          path.add(id);
+          root.appendChild(result.importNode(node, true));
+          for (const child of node.querySelectorAll('SubTree')) visit(child.getAttribute('ID'));
+          path.delete(id);
+          seen.add(id);
+        }
+        visit(main);
+        return new XMLSerializer().serializeToString(result);
+      }
+      function drawJobs() {
+        const levels = layers(jobs),
+          pos = new Map();
+        let nodes = '',
+          edges = '';
+        levels.forEach((level, x) =>
+          level.forEach((t, y) => {
+            const left = 16 + 210 * x,
+              top = 14 + 82 * y;
+            pos.set(t.name, { left, top });
+            for (const prev of t.depends_on) {
+              const a = pos.get(prev);
+              edges += `<path d="M${a.left + 156} ${a.top + 28} C${a.left + 193} ${a.top + 28} ${left - 37} ${top + 28} ${left} ${top + 28}" stroke="#5ce2bf" fill="none" marker-end="url(#jobArrow)"/>`;
+            }
+            nodes += `<button data-job="${jobs.indexOf(t)}" style="left:${left}px;top:${top}px"><strong>${esc(t.name)}</strong><br><small>${esc(t.file)}</small></button>`;
+          }),
+        );
+        $('dag').innerHTML = jobs.length
+          ? `<div style="position:relative;width:${levels.length * 210}px;height:${Math.max(...levels.map((l) => l.length)) * 82 + 18}px"><svg width="100%" height="100%"><defs><marker id="jobArrow" markerWidth="7" markerHeight="7" refX="7" refY="3" orient="auto"><path d="M0 0L7 3L0 6" fill="#5ce2bf"/></marker></defs>${edges}</svg>${nodes}</div>`
+          : '添加任务，再勾选它需要等待的前置任务。';
+      }
+      function optionsForFiles() {
+        return files.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join('');
+      }
+      let jobIndex = -1;
+      function editJob(i = -1) {
+        jobIndex = i;
+        const t = jobs[i];
+        $('jobName').value = t?.name || '';
+        $('jobFile').innerHTML = optionsForFiles();
+        $('jobFile').value = t ? files.findIndex((f) => f.name === t.file) : activeFile;
+        $('requires').innerHTML = jobs
+          .map((other, id) =>
+            i === id
+              ? ''
+              : `<label><input type="checkbox" value="${id}" ${t?.depends_on.includes(other.name) ? 'checked' : ''}>${esc(other.name)}</label>`,
+          )
+          .join('');
+        $('removeJob').hidden = !t;
+        $('commitJob').textContent = t ? '更新任务' : '添加任务';
+      }
+      function workspaceBar() {
+        $('work').innerHTML =
+          `<button id="project" class="primary">工程 · ${esc(projectName)}</button><button id="newFile">＋ 文件</button><button id="dagOpen">任务 DAG · ${jobs.length}</button>` +
+          files
+            .map(
+              (f, i) =>
+                `<button data-file="${i}" class="${i === activeFile ? 'on' : ''}">${esc(f.name)}</button>`,
+            )
+            .join('');
+        $('work').querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      function displayProject() {
+        syncFile();
+        $('projectError').textContent = '';
+        $('projectName').value = projectName;
+        $('currentFile').textContent = files[activeFile].name;
+        $('deleteFile').disabled = files.length === 1;
+        $('modelCount').textContent = models.size + ' 个业务节点';
+        drawJobs();
+        editJob();
+        $('projectDialog').showModal();
+      }
+      function projectError(e) {
+        $('projectError').textContent = e.message;
+      }
+      function projectSetup() {
+        $('work').onclick = (e) => {
+          const id = e.target.dataset.file;
+          if (id !== undefined) return activate(+id);
+          if (e.target.id === 'newFile') {
+            const name = prompt('输入新树 ID（以英文字母开头，仅使用字母、数字或下划线）');
+            if (name === null) return;
+            if (!validName(name) || files.some((f) => f.name === name + '.xml'))
+              return notice('树名无效或文件已存在');
+            files.push(makeFile(name + '.xml', starter(name)));
+            activate(files.length - 1);
+          } else displayProject();
+        };
+        $('renameFile').onclick = () => {
+          const f = files[activeFile],
+            old = f.name;
+          const name = prompt('文件名（含 .xml 后缀）', old);
+          if (name === null || name === old) return;
+          if (!/^[^/\\]+[.]xml$/i.test(name) || files.some((d) => d.name === name))
+            return projectError(Error('请输入唯一的 XML 文件名'));
+          f.name = name;
+          for (const t of jobs) if (t.file === old) t.file = name;
+          $('currentFile').textContent = name;
+          workspaceBar();
+          drawJobs();
+          editJob();
+          scheduleDraft();
+        };
+        $('deleteFile').onclick = () => {
+          const f = files[activeFile];
+          if (files.length <= 1 || jobs.some((t) => t.file === f.name))
+            return projectError(Error('请先修改引用此文件的任务'));
+          const ids = new Set(
+            [
+              ...new DOMParser()
+                .parseFromString(f.xml, 'application/xml')
+                .querySelectorAll('BehaviorTree'),
+            ].map((n) => n.getAttribute('ID')),
+          );
+          if (
+            files.some(
+              (other) =>
+                other !== f &&
+                [
+                  ...new DOMParser()
+                    .parseFromString(other.xml, 'application/xml')
+                    .querySelectorAll('SubTree'),
+                ].some((n) => ids.has(n.getAttribute('ID'))),
+            )
+          )
+            return projectError(Error('请先移除其他文件中的子树引用'));
+          if (!confirm('从工程删除 ' + f.name + '？此操作不可撤销。')) return;
+          files.splice(activeFile, 1);
+          activate(Math.min(activeFile, files.length - 1), false);
+          $('projectDialog').close();
+        };
+        $('closeProject').onclick = () => $('projectDialog').close();
+        $('projectName').onchange = (e) => {
+          projectName = e.target.value.trim() || 'Nebula';
+          workspaceBar();
+          scheduleDraft();
+        };
+        $('saveProject').onclick = () => save('workspace.nebula.json', packWorkspace());
+        $('newProject').onclick = () => {
+          const demo = $('template').value === 'flow';
+          const docs = [makeFile('Main.xml', starter('Main'))];
+          if (demo) docs.push(makeFile('Finish.xml', starter('Finish')));
+          openWorkspace(
+            JSON.stringify({
+              name: demo ? 'Workflow' : 'Nebula',
+              format: draftKey,
+              activeFile: 0,
+              models: [],
+              files: docs,
+              jobs: demo
+                ? [
+                    { name: 'Prepare', file: 'Main.xml', depends_on: [] },
+                    { name: 'Finish', file: 'Finish.xml', depends_on: ['Prepare'] },
+                  ]
+                : [],
+            }),
+          );
+          $('projectDialog').close();
+        };
+        for (const id of ['projectInput', 'modelInput']) {
+          $(id).onchange = async (e) => {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            try {
+              const raw = await file.text();
+              if (id === 'projectInput') {
+                openWorkspace(raw);
+                $('projectDialog').close();
+              } else {
+                models = readModels(raw);
+                renderEditor();
+                $('modelCount').textContent = models.size + ' 个业务节点';
+                scheduleDraft();
+              }
+            } catch (e) {
+              projectError(e);
+            }
+          };
+        }
+        $('autoSave').onchange = (e) => {
+          draftEnabled = e.target.checked;
+          if (draftEnabled) saveDraft();
+          else $('draftStatus').textContent = '已关闭，原草稿保留';
+        };
+        $('restoreDraft').onclick = () => {
+          try {
+            const text = localStorage.getItem(draftKey);
+            if (!text) throw Error('本机没有草稿');
+            openWorkspace(text);
+            $('projectDialog').close();
+          } catch (e) {
+            projectError(e);
+          }
+        };
+        $('dag').onclick = (e) => {
+          const el = e.target.closest('[data-job]');
+          if (el) editJob(+el.dataset.job);
+        };
+        $('clearJob').onclick = () => editJob();
+        function update(next) {
+          layers(next);
+          jobs = next;
+          drawJobs();
+          editJob();
+          workspaceBar();
+          scheduleDraft();
+          $('projectError').textContent = '';
+        }
+        $('removeJob').onclick = () => {
+          try {
+            update(jobs.filter((_, i) => i !== jobIndex));
+          } catch {
+            projectError(Error('请先取消其他任务对它的依赖'));
+          }
+        };
+        $('commitJob').onclick = () => {
+          try {
+            const name = $('jobName').value.trim(),
+              old = jobs[jobIndex]?.name;
+            const job = {
+              name,
+              file: files[+$('jobFile').value].name,
+              depends_on: [...$('requires').querySelectorAll(':checked')].map(
+                (el) => jobs[+el.value].name,
+              ),
+            };
+            const next = jobs.map((t, i) =>
+              i === jobIndex
+                ? job
+                : { ...t, depends_on: t.depends_on.map((k) => (k === old ? name : k)) },
+            );
+            if (jobIndex < 0) next.push(job);
+            update(next);
+          } catch (e) {
+            projectError(e);
+          }
+        };
+        $('exportGroup').onclick = () => {
+          try {
+            if (!jobs.length) throw Error('请先添加任务');
+            const lib = treeLibrary();
+            const tasks = jobs.map((t) => ({
+              name: t.name,
+              depends_on: t.depends_on,
+              xml: bundle(
+                lib,
+                files.findIndex((f) => f.name === t.file),
+              ),
+            }));
+            save(
+              'task-group.json',
+              JSON.stringify({ format: 'nebulabt.task-group/1', tasks }, null, 2),
+            );
+          } catch (e) {
+            projectError(e);
+          }
+        };
+        $('chooseProject').onclick = () => $('projectInput').click();
+        $('chooseModel').onclick = () => $('modelInput').click();
+        document.addEventListener('click', (event) => {
+          if (event.target.id !== 'linkTree') return;
+          try {
+            const lib = treeLibrary(),
+              id = prompt('选择要引用的树 ID：' + [...lib.keys()].join('、'));
+            if (!id) return;
+            if (!lib.has(id)) throw Error('树 ID 不存在');
+            const current = [...lib].find(([, t]) => t.file === activeFile && t.index === treeIndex)[0];
+            const seen = new Set();
+            function reaches(k) {
+              if (k === current) return true;
+              if (seen.has(k)) return false;
+              seen.add(k);
+              return [...(lib.get(k)?.tree.querySelectorAll('SubTree') || [])].some((n) =>
+                reaches(n.getAttribute('ID')),
+              );
+            }
+            if (reaches(id)) throw Error('子树循环引用');
+            change('add', 'SubTree', chosen, id);
+          } catch (e) {
+            notice(e.message);
+          }
+        });
+      }
+
       function parseXML() {
         if (/<!DOCTYPE/i.test(xml)) throw Error('不支持 DOCTYPE');
         const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -2051,6 +2716,8 @@
           if (t.children.length !== 1) errors.push('每棵树需要一个顶层节点');
           for (const n of t.querySelectorAll('*')) {
             const tag = n.tagName;
+            if ((models.has(tag) || tag === 'SubTree') && n.children.length)
+              errors.push(tag + ' 不允许子节点');
             if (controls.includes(tag) && !n.children.length) errors.push(tag + ' 缺少子节点');
             if (decorators.includes(tag) && n.children.length !== 1)
               errors.push(tag + ' 需要一个子节点');
@@ -2135,6 +2802,7 @@
         transform();
       }
       function transform() {
+        scheduleDraft();
         if (!$('world') || !camera) return;
         const { x, y, s } = camera;
         $('world').style.transform = `translate(${x}px,${y}px) scale(${s})`;
@@ -2233,13 +2901,25 @@
       }
       function inspector() {
         const n = xmlNodes[chosen];
+        $('jumpSub').hidden = n?.tagName !== 'SubTree';
+        $('jumpSub').onclick = () => {
+          try {
+            const target = treeLibrary().get(n.getAttribute('ID'));
+            if (!target) throw Error('找不到子树');
+            syncFile();
+            files[target.file].treeIndex = target.index;
+            activate(target.file, false);
+          } catch (e) {
+            notice(e.message);
+          }
+        };
         $('attrs').value = n ? new XMLSerializer().serializeToString(n.cloneNode(false)) : '';
         $('fields').innerHTML = n
           ? [...n.attributes]
-              .map(
-                (a) =>
-                  `<label>${esc(a.name)}<input data-property="${esc(a.name)}" value="${esc(a.value)}"></label>`,
-              )
+              .map((a) => {
+                const port = models.get(n.tagName)?.find((p) => p.name === a.name);
+                return `<label>${esc(a.name)} ${port ? esc(port.direction + ' · ' + port.type) : ''}<input data-property="${esc(a.name)}" value="${esc(a.value)}"></label>`;
+              })
               .join('')
           : '';
         $('fields').oninput = () => {
@@ -2380,7 +3060,13 @@
         editorGraph();
       });
       document.addEventListener('keydown', (e) => {
-        if (!editing || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.isComposing) return;
+        if (
+          !editing ||
+          $('projectDialog').open ||
+          /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) ||
+          e.isComposing
+        )
+          return;
         if (sim) {
           const op = { F5: 'run', F10: 'step', Escape: 'halt', f: 'fit' }[e.key];
           if (op) {
@@ -2433,10 +3119,13 @@
         }
       }
       function renderEditor() {
+        workspaceBar();
+        scheduleDraft();
         $('view').className = '';
         $('left').innerHTML =
-          '<h2>节点库</h2><input type="search" id="filterNodes" placeholder="搜索节点" aria-label="搜索节点">' +
+          '<h2>节点库</h2><button id="linkTree">引用子树</button><input type="search" id="filterNodes" placeholder="搜索节点" aria-label="搜索节点">' +
           [
+            ...(models.size ? [['业务节点', [...models.keys()]]] : []),
             ['控制', controls],
             ['装饰', decorators],
             [
@@ -2498,24 +3187,30 @@
           '<div class="row"><h2>行为树 XML</h2><span class="sp"></span>' +
           btn('import', '导入') +
           btn('download', '导出 XML', 'primary') +
-          '</div><input type="file" id="xmlFile" accept=".xml" hidden><textarea id="code" spellcheck="false" aria-label="XML"></textarea><div id="validation"></div><hr><h2>所选节点</h2><div id="fields"></div><textarea id="attrs" style="min-height:74px" aria-label="节点属性"></textarea>' +
+          '</div><input type="file" id="xmlFile" accept=".xml" hidden><textarea id="code" spellcheck="false" aria-label="XML"></textarea><div id="validation"></div><hr><h2>所选节点</h2><button id="jumpSub" hidden>跳转到子树</button><div id="fields"></div><textarea id="attrs" style="min-height:74px" aria-label="节点属性"></textarea>' +
           btn('apply', '应用标签和属性');
         $('code').value = xml;
         $('code').oninput = (e) => {
           remember();
           xml = e.target.value;
+          files[activeFile].views = {};
+          scheduleDraft();
           resetCanvas();
           editorGraph();
         };
         $('which').onchange = (e) => {
+          syncFile();
           treeIndex = +e.target.value;
-          chosen = 0;
-          resetCanvas();
+          viewForFile();
+          scheduleDraft();
           editorGraph();
         };
         $('xmlFile').onchange = async (e) => {
           if (e.target.files[0]) {
-            const value = await e.target.files[0].text();
+            const source = files[activeFile],
+              value = await e.target.files[0].text();
+            if (sim || files[activeFile] !== source) return;
+            source.views = {};
             remember();
             xml = value;
             treeIndex = chosen = 0;
@@ -2541,7 +3236,7 @@
         if (undo.length > 60) undo.shift();
         historyButtons();
       }
-      function change(op, tag, index = chosen) {
+      function change(op, tag, index = chosen, subId) {
         try {
           const { doc, tree } = parseXML();
           const n = xmlNodes[index] || tree;
@@ -2575,6 +3270,8 @@
                 'application/xml',
               ).documentElement;
               target = doc.importNode(node, true);
+              if (tag === 'SubTree') target.setAttribute('ID', subId);
+              for (const port of models.get(tag) || []) target.setAttribute(port.name, port.value);
             }
             if (op !== 'paste') n.appendChild(target);
           } else {
@@ -2702,6 +3399,7 @@
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => (sim ? fit() : editing ? editorGraph() : render()), 100);
       };
+      projectSetup();
       const embedded = $('recording').textContent.trim();
       if (embedded.startsWith('{')) load(JSON.parse(embedded));
       else

@@ -587,10 +587,32 @@ static void test_retry_budget() {
   const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - t0).count();
 
-  // 墙钟预算先于次数(100)耗尽:远小于 100 次执行
-  CHECK(failer->calls.load() >= 2);
+  // 真实调度可能在第一次失败后就耗尽预算。精确的次数和边界由下方虚拟时钟验证。
+  CHECK(failer->calls.load() >= 1);
   CHECK(failer->calls.load() < 100);
   CHECK(elapsedMs < budgetMs * 30);
+
+  Engine deterministic(std::make_shared<VirtualClock>());
+  deterministic.setExternalLoop(true);
+  auto counted = std::make_shared<Failer>();
+  deterministic.registerAction("Failer", counted);
+  auto bounded = deterministic.submitFromText(R"(
+    <root BTCPP_format="4"><BehaviorTree ID="t">
+      <RetryWithDelay attempts="100" delay_ms="20" budget_ms="80">
+        <Failer/>
+      </RetryWithDelay>
+    </BehaviorTree></root>)");
+  CHECK(bounded);
+  deterministic.advanceTime(0);
+  for (int expected = 1; expected <= 4; ++expected) {
+    CHECK(counted->calls.load() == expected);
+    deterministic.advanceTime(19);
+    CHECK(bounded.state() == TaskState::Running);
+    CHECK(counted->calls.load() == expected);
+    deterministic.advanceTime(1);
+  }
+  CHECK(bounded.state() == TaskState::Failed);
+  CHECK(counted->calls.load() == 4);
 }
 
 // M2:journal + checkpoint 测试节点

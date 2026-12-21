@@ -46,6 +46,10 @@ Use 离线调试 in the editor for simulated execution. Configure business leave
 
 In a live or recorded tree, choose 设置观察断点 on a node. Optional status and sampled blackboard equality conditions pause the viewer on matching transitions. Device execution continues. Sampling can miss transitions. See the [worked example and supported nodes](../studio/README.md).
 
+## M08.4 workspace
+
+Open 工程 in the editor. Save the workspace to retain file tabs, tree layouts, model metadata and task dependencies. The optional local draft is scoped to the current browser origin. Exporting a task group resolves explicit SubTree references across documents. See the [workspace guide](../studio/README.md) and the [trusted fixture consumer](../tests/studio_group.cpp).
+
 ## Capture a running host
 
 ```cpp

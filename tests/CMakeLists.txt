@@ -100,3 +100,7 @@ add_executable(nebulabt_studio test_studio.cpp)
 target_link_libraries(nebulabt_studio PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_studio COMMAND nebulabt_studio)
 set_tests_properties(nebulabt_studio PROPERTIES TIMEOUT 45)
+
+# End-to-end consumer invoked by studio_workspace.py with a generated fixture.
+add_executable(nebulabt_studio_group studio_group.cpp)
+target_link_libraries(nebulabt_studio_group PRIVATE nebulabt::nebulabt)

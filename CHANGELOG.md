@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## Studio M08.4 - Unreleased
+
+- Save multi-file workspaces, import action and condition port models, navigate subtree references and export validated task dependencies to a host.
+
 ## Studio M08.3 - Unreleased
 
 - Add isolated offline simulation, conditional breakpoints, mock outcomes and rewind. Live and recorded observation breakpoints freeze only the viewer.

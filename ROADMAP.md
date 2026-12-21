@@ -20,6 +20,7 @@ The current candidate is 1.16.3-rc.1. CMake uses the numeric version 1.16.3.
 | M08.1.3 | Studio | Device connections | Connect to an SSH alias or user@host without a manual tunnel |
 | M08.2 | Studio | Visual tree canvas | Pan, zoom, arrange, reparent and round-trip XML with undo and redo |
 | M08.3 | Studio | Visual debugger | Step and rewind mock execution, pause playback on task-scoped observations |
+| M08.4 | Studio | Project workspace | Round-trip multi-file layouts and run an exported dependency graph in a C++ host |
 | M09 | 1.17 | Adapters 领域适配 | Run robot, service and game examples without hardware |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
