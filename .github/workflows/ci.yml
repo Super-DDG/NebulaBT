@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 -m pip install playwright==1.55.0
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_browser.py build/tools/nebula
+          STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_live.py build/tools/nebula
 
       - name: Test installed package
         run: |

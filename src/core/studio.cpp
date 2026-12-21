@@ -2,6 +2,8 @@
 #include "engine_core.hpp"
 #include "nebulabt/version.hpp"
 #include <filesystem>
+#include <future>
+#include "nebulabt/core/any_json.hpp"
 #include <fstream>
 #include <stdexcept>
 
@@ -27,8 +29,39 @@ const char* statusName(ChildStatus status) {
   }
   return "UNKNOWN";
 }
-Json inspect(const TaskHandle& handle, bool trees) {
-  Json task = trees ? handle.explain(false) : handle.snapshot();
+using Contexts = std::map<std::string, std::shared_ptr<detail::TaskContext>>;
+Json readDetails(const Contexts& contexts, const StudioOptions& options, bool trees) {
+  Json details = Json::object();
+  for (const auto& [id, ctx] : contexts) {
+    auto tree = ctx->tree;
+    if (!tree || !tree->rootNode())
+      continue;
+    auto& row = details[id] = Json::object();
+    if (trees)
+      row["tree"] = detail::explainTreeNode(tree->rootNode(), "", ctx->node_stats.get());
+    const auto keys = options.blackboard_keys.find(id);
+    if (keys == options.blackboard_keys.end())
+      continue;
+    auto board = tree->rootBlackboard();
+    auto& values = row["blackboard"] = Json::object();
+    auto& omitted = row["board_omitted"] = Json::array();
+    // Look up only selected entries. Never enumerate the rest of the blackboard.
+    for (const auto& key : keys->second) {
+      auto entry = board->getAnyLocked(key);
+      if (!entry || entry->empty())
+        continue;
+      auto value = anyToJson(entry);
+      if (value.is_null() || value.dump(-1, ' ', false, Json::error_handler_t::replace).size() >
+                                 options.max_value_bytes) {
+        omitted.push_back(key);
+      } else
+        values[key] = std::move(value);
+    }
+  }
+  return details;
+}
+Json inspect(const TaskHandle& handle) {
+  Json task = handle.snapshot();
   task.erase("reason");
   task.erase("failures");
   auto& errors = task["errors"] = Json::array();
@@ -50,7 +83,18 @@ Json inspect(const TaskHandle& handle, bool trees) {
   return task;
 }
 } // namespace
-StudioRecorder::StudioRecorder(std::size_t capacity) : capacity_(capacity) {
+StudioRecorder::StudioRecorder(std::size_t capacity) : StudioRecorder(capacity, {}) {}
+StudioRecorder::StudioRecorder(std::size_t capacity, StudioOptions options)
+    : options_(std::move(options)), capacity_(capacity) {
+  if (!options_.max_value_bytes || options_.inspection_timeout.count() <= 0)
+    throw std::invalid_argument("invalid Studio inspection limits");
+  for (const auto& [id, keys] : options_.blackboard_keys) {
+    if (id.empty())
+      throw std::invalid_argument("missing Studio task ID");
+    for (const auto& key : keys)
+      if (key.empty() || key.front() == '@' || key == "task_id" || key == "task_type")
+        throw std::invalid_argument("invalid Studio blackboard key");
+  }
   if (!capacity)
     throw std::invalid_argument("Studio requires at least one frame");
 }
@@ -94,8 +138,51 @@ void StudioRecorder::capture(const Engine& engine,
                          {"storage_error", !group.persistenceError().empty()},
                          {"children", std::move(children)}});
   }
-  for (const auto& item : handles)
-    tasks.push_back(inspect(item.second, trees));
+  // Take one scheduler turn for all active trees. A timeout abandons the
+  // response without leaving references into this recorder on the queue.
+  Contexts pending, terminal;
+  for (const auto& [id, h] : handles) {
+    if (!trees && !options_.blackboard_keys.count(id))
+      continue;
+    (isTerminal(h.state()) ? terminal : pending).emplace(id, h.ctx_);
+  }
+  auto details = readDetails(terminal, options_, trees);
+  std::string unavailable;
+  if (!pending.empty()) {
+    auto& scheduler = core->scheduler;
+    {
+      std::lock_guard<std::mutex> guard(scheduler.mu_);
+      if (scheduler.manual_ || scheduler.loop_tid_ == std::this_thread::get_id())
+        unavailable = "manual loop or scheduler callback";
+    }
+    if (!pending_inspection_.expired())
+      unavailable = "previous inspection pending";
+    if (unavailable.empty()) {
+      auto expired = std::make_shared<std::atomic<bool>>(false);
+      auto work = std::make_shared<std::packaged_task<Json()>>(
+          [pending = std::move(pending), options = options_, trees, expired] {
+            return expired->load() ? Json::object() : readDetails(pending, options, trees);
+          });
+      auto result = work->get_future();
+      if (!scheduler.post([work] { (*work)(); }))
+        unavailable = "scheduler unavailable";
+      else if (result.wait_for(options_.inspection_timeout) != std::future_status::ready) {
+        expired->store(true);
+        pending_inspection_ = work;
+        unavailable = "inspection timeout";
+      } else
+        details.update(result.get());
+    }
+  }
+  for (const auto& [id, h] : handles) {
+    auto row = inspect(h);
+    if (details.contains(id))
+      row.update(details.at(id));
+    else if (!unavailable.empty() && (trees || options_.blackboard_keys.count(id)))
+      row["inspection_error"] = unavailable;
+    tasks.push_back(std::move(row));
+  }
+
   Json messages = Json::array();
   {
     std::lock_guard<std::mutex> lock(core->mu);
@@ -134,6 +221,16 @@ nlohmann::json StudioRecorder::report() const {
           {"version", kVersion},
           {"dropped", dropped_},
           {"frames", frames_}};
+}
+void StudioRecorder::stream(std::ostream& output) const {
+  if (frames_.empty())
+    throw std::logic_error("no Studio frame");
+  Json line = {{"format", "nebulabt.studio/1"},
+               {"version", kVersion},
+               {"frames", Json::array({frames_.back()})}};
+  output << line.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n' << std::flush;
+  if (!output)
+    throw std::runtime_error("Studio stream write failed");
 }
 void StudioRecorder::write(const std::string& path) const {
   if (path.empty() || frames_.empty())

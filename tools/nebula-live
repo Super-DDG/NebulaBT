@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Read-only loopback bridge from Studio JSON Lines to Server-Sent Events."""
+
+import argparse
+import json
+import secrets
+import subprocess
+import sys
+import threading
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MAX_FRAME = 1024 * 1024
+MAX_HISTORY = 16 * MAX_FRAME
+
+
+class History:
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.records = deque()
+        self.size = self.sequence = 0
+        self.ended = False
+        self.bad = 0
+
+    def ingest(self, stream):
+        last_ms = -1
+        try:
+            while True:
+                line = stream.readline(MAX_FRAME + 1)
+                if not line:
+                    break
+                try:
+                    if len(line) > MAX_FRAME:
+                        while line and not line.endswith(b"\n"):
+                            line = stream.readline(MAX_FRAME + 1)
+                        raise ValueError("oversize")
+                    report = json.loads(line)
+                    if (
+                        report["format"] != "nebulabt.studio/1"
+                        or len(report["frames"]) != 1
+                    ):
+                        raise ValueError("expected single frame")
+                    frame = report["frames"][0]
+                    if not isinstance(frame["ms"], int) or frame["ms"] < last_ms:
+                        raise ValueError("timestamps must be ordered")
+                    if not all(
+                        isinstance(frame[k], list)
+                        for k in ("tasks", "groups", "events")
+                    ):
+                        raise ValueError("invalid frame")
+                    if not all(
+                        isinstance(frame[k], dict)
+                        for k in ("leases", "metrics", "event_stats")
+                    ):
+                        raise ValueError("invalid frame")
+                    payload = json.dumps(
+                        report,
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        separators=(",", ":"),
+                    ).encode()
+                    if len(payload) > MAX_FRAME:
+                        raise ValueError("oversize")
+                    last_ms = frame["ms"]
+                except (ValueError, KeyError, IndexError, TypeError, RecursionError):
+                    with self.cv:
+                        self.bad += 1
+                    continue
+                with self.cv:
+                    self.sequence += 1
+                    self.records.append((self.sequence, payload))
+                    self.size += len(payload)
+                    while len(self.records) > 120 or self.size > MAX_HISTORY:
+                        self.size -= len(self.records.popleft()[1])
+                    self.cv.notify_all()
+        finally:
+            with self.cv:
+                self.ended = True
+                self.cv.notify_all()
+
+    def follow(self, after, output):
+        while True:
+            with self.cv:
+                self.cv.wait_for(lambda: self.sequence > after or self.ended, timeout=2)
+                batch = [(i, data) for i, data in self.records if i > after]
+                ended, bad = self.ended, self.bad
+            # Network writes never hold the producer lock. Slow readers can skip frames.
+            if batch:
+                after = batch[-1][0]
+                output.write(
+                    f'id: {after}\ndata: {{"last":{after},"bad":{bad},"records":['.encode()
+                    + b",".join(data for _, data in batch)
+                    + b"]}\n\n"
+                )
+            else:
+                output.write(f"event: heartbeat\ndata: {bad}\n\n".encode())
+            if ended:
+                output.write(b"event: end\ndata: eof\n\n")
+                return
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # The per-process URL is private.
+
+    def do_GET(self):
+        root = self.server.root
+        if self.headers.get("Host") != self.server.authority or self.path not in (
+            root,
+            root + "events",
+        ):
+            self.send_error(404)
+            return
+        live = self.path != root
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            ("text/event-stream" if live else "text/html") + "; charset=utf-8",
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.end_headers()
+        if not live:
+            self.wfile.write(self.server.html)
+            return
+        try:
+            cursor = max(0, int(self.headers.get("Last-Event-ID", "0")))
+        except ValueError:
+            cursor = 0
+        try:
+            self.wfile.write(b"retry: 1000\n\n")
+            self.server.history.follow(cursor, self.wfile)
+        except OSError:
+            pass  # Page closed, or a slow client hit the socket timeout.
+
+
+class Bridge(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def get_request(self):
+        conn, addr = super().get_request()
+        conn.settimeout(10)
+        return conn, addr
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument(
+        "--demo", action="store_true", help="start a local NebulaBT example"
+    )
+    args = parser.parse_args()
+    page = (HERE / "studio.html").read_text(encoding="utf-8")
+    with Bridge(("127.0.0.1", args.port), Handler) as server:
+        server.authority = f"127.0.0.1:{server.server_port}"
+        server.root = "/" + secrets.token_urlsafe(24) + "/"
+        server.html = (
+            page.replace("<body>", '<body data-live="1">', 1)
+            .replace(
+                "default-src 'none';", "default-src 'none'; connect-src 'self';", 1
+            )
+            .encode()
+        )
+        server.history = History()
+        proc = None
+        try:
+            if args.demo:
+                proc = subprocess.Popen(
+                    [str(HERE / "nebula"), "studio", "--stream"], stdout=subprocess.PIPE
+                )
+            stream = proc.stdout if proc else open(0, "rb", closefd=False)
+            threading.Thread(
+                target=server.history.ingest, args=(stream,), daemon=True
+            ).start()
+            print(f"http://{server.authority}{server.root}", flush=True)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if proc is not None:
+                proc.terminate()
+                proc.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

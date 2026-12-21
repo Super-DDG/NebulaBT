@@ -71,6 +71,9 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 
 ## NebulaBT Studio
 
+运行 `nebula-live --demo`，打开终端打印的本地网址即可观察实时黑板。
+也可执行 `nebula studio board.html --sample` 生成离线示例。[实时接入指南](docs/USAGE.md#m081-live-studio)
+
 执行 `nebula studio demo.html`，用浏览器打开生成的文件。示例直接定位到一条跨任务等待链。
 [使用指南](docs/USAGE.md#m08-studio)包含离线回放、录制和行为树编辑。
 

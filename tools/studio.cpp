@@ -3,12 +3,55 @@
 #include "studio_template.hpp"
 #include <fstream>
 #include <iostream>
+#include <thread>
 
 namespace {
 using namespace nebulabt;
 using Json = nlohmann::json;
 std::string tree(const std::string& body) {
   return R"(<root BTCPP_format="4"><BehaviorTree ID="Main">)" + body + "</BehaviorTree></root>";
+}
+// Run a real tree. Only selected values cross the Studio boundary.
+Json sensorDemo(bool live) {
+  auto clock = live ? std::shared_ptr<VirtualClock>{} : std::make_shared<VirtualClock>();
+  Engine engine(clock);
+  TaskSpec spec;
+  spec.task_id = "Conveyor";
+  spec.params = {{"station", "Cell A-07"}, {"batch", "BT-308"}, {"internal", "not for export"}};
+  auto h = engine.submitFromText(
+      tree(
+          R"(<Repeat num_cycles="-1"><WaitForEvent topic="conveyor.sample" value="{reading}" sequence="{sequence}"/></Repeat>)"),
+      spec);
+  if (!h)
+    throw std::runtime_error(h.error());
+  StudioOptions options;
+  options.blackboard_keys["Conveyor"] = {"station", "batch", "reading"};
+  StudioRecorder recorder(live ? 1 : 24, options);
+  if (clock)
+    engine.advanceTime(0);
+  else {
+    for (int i = 0; i < 200 && h.snapshot()["wait_reason"] != "EVENT"; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  for (uint64_t i = 0; live || i < 24; ++i) {
+    if (live)
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    if (!engine.publishEvent("conveyor.sample", {{"part", i / 4 + 1},
+                                                 {"position_mm", (i % 4) * 125},
+                                                 {"phase", i % 4 == 3 ? "complete" : "moving"}}))
+      throw std::runtime_error("demo event rejected");
+    if (clock)
+      engine.advanceTime(250);
+    else
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    recorder.capture(engine, {}, {h}, true);
+    if (live)
+      recorder.stream(std::cout);
+  }
+  auto report = recorder.report();
+  report["demo"] = true;
+  report["board_demo"] = true;
+  return report;
 }
 Json demo() {
   Engine engine(std::make_shared<VirtualClock>());
@@ -74,12 +117,19 @@ Json demo() {
 } // namespace
 int studioCommand(int argc, char** argv) {
   if (argc != 3 && argc != 4) {
-    std::cerr << "usage: nebula studio <output.html> [recording.json]\n";
+    std::cerr << "usage: nebula studio <output.html> [recording.json|--sample] or nebula studio "
+                 "--stream\n";
     return 2;
   }
   try {
+    if (argc == 3 && std::string(argv[2]) == "--stream") {
+      sensorDemo(true);
+      return 0;
+    }
     Json report;
-    if (argc == 4) {
+    if (argc == 4 && std::string(argv[3]) == "--sample")
+      report = sensorDemo(false);
+    else if (argc == 4) {
       std::ifstream input(argv[3]);
       input >> report;
       if (report.at("format") != "nebulabt.studio/1" || !report.at("frames").is_array() ||

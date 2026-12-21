@@ -3,6 +3,7 @@
 #include <nebulabt/core/studio.hpp>
 
 #include <iostream>
+#include <sstream>
 #include <string_view>
 
 // CMake package versions omit the optional SemVer prerelease suffix.
@@ -41,5 +42,8 @@ int main() {
   nebulabt::StudioRecorder studio;
   studio.capture(engine, {{"example", group}});
   if (studio.report().at("frames").size() != 1) return 7;
+  std::ostringstream capture;
+  studio.stream(capture);
+  if (nlohmann::json::parse(capture.str()).at("frames").size() != 1) return 8;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

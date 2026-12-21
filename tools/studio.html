@@ -471,6 +471,36 @@
           width: 87px;
         }
       }
+      .delta {
+        border-left: 3px solid var(--mint);
+        background: #112425;
+      }
+      .value {
+        font: 16px/1.6 var(--mono);
+        padding: 6px 0 4px 18px;
+        overflow-wrap: anywhere;
+      }
+      #fieldList {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+        gap: 10px;
+        margin-top: 14px;
+      }
+      #fieldList .card {
+        margin: 0;
+        min-width: 0;
+      }
+      #fieldList .card strong {
+        color: #b4c9e2;
+        max-width: 100%;
+      }
+      #fieldList svg {
+        flex: 1;
+        min-width: 0;
+      }
+      #source {
+        font-variant-numeric: tabular-nums;
+      }
     </style>
   </head>
   <body>
@@ -486,7 +516,8 @@
         <button id="monitor" class="on">运行诊断</button><button id="editor">行为树编辑</button>
       </nav>
       <div class="sp"></div>
-      <small id="source"></small><button id="open">打开记录</button
+      <button id="freeze" hidden>暂停画面</button><small id="source"></small
+      ><button id="open">打开记录</button
       ><input type="file" accept=".json,application/json" id="file" hidden />
       <button id="watch">跟踪文件</button><button class="primary" id="export">导出 JSON</button>
     </header>
@@ -602,6 +633,235 @@
           out.push({ ...t, key: 't' + t.task_id, name: t.task_id, parents: [] });
         return out;
       }
+
+      let onlyChanges = false,
+        boardQuery = '',
+        boardRows = [],
+        pins = new Set();
+      function fields(row) {
+        const out = new Map();
+        function add(path, value) {
+          if (
+            value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            Object.keys(value).length &&
+            path.length < 6
+          ) {
+            for (const [k, v] of Object.entries(value)) add([...path, k], v);
+          } else out.set(JSON.stringify(path), { path, value });
+        }
+        for (const [k, v] of Object.entries(row?.blackboard || {})) add([k], v);
+        return out;
+      }
+      function boardPanel(r) {
+        const view = $('view');
+        if (!r?.blackboard) {
+          view.innerHTML = `<div class="card"><h2>当前帧无黑板数据</h2><p>${esc(r?.inspection_error || '在宿主中通过 StudioOptions.blackboard_keys 指定任务 ID 和允许查看的根黑板字段。')}</p></div>`;
+          return;
+        }
+        const prev = frames[index - 1]?.list.find((t) => t.key === r.key);
+        const values = fields(r),
+          before = fields(prev),
+          missing = new Set(r.board_omitted || []);
+        const history = frames
+          .slice(0, index + 1)
+          .map((f) => fields(f.list.find((t) => t.key === r.key)));
+        boardRows = [...new Set([...values.keys(), ...before.keys()])]
+          .map((k) => {
+            const item = values.get(k) || before.get(k);
+            const prior = before.get(k)?.value,
+              now = values.get(k)?.value;
+            const unavailable =
+              missing.has(item.path[0]) || prev?.board_omitted?.includes(item.path[0]);
+            const change = unavailable
+              ? '未采集'
+              : !prev?.blackboard
+                ? '首帧'
+                : !values.has(k)
+                  ? '移除'
+                  : !before.has(k)
+                    ? '新增'
+                    : JSON.stringify(prior) !== JSON.stringify(now)
+                      ? '变化'
+                      : '不变';
+            const pin = JSON.stringify([r.key, k]);
+            return {
+              k,
+              pin,
+              name: item.path.join('.'),
+              change,
+              prior,
+              now,
+              changed: ['变化', '新增', '移除'].includes(change),
+            };
+          })
+          .sort(
+            (a, b) => Number(pins.has(b.pin)) - Number(pins.has(a.pin)) || a.name.localeCompare(b.name),
+          );
+        const changed = boardRows.filter((x) => x.changed).length;
+        view.innerHTML = `<div class="row wrap"><h1>黑板</h1><small>${esc(r.name)} · ${values.size} 项</small><span class="sp"></span>${btn('changes', `只看变化 · ${changed}`, onlyChanges ? 'on' : '')}</div><input id="boardQuery" type="search" placeholder="搜索键名" value="${esc(boardQuery)}"><div class="muted">与上一采样帧比较 · 点击 ☆ 置顶 · 曲线显示当前帧及之前的数值</div>${missing.size ? `<div class="chain">超限或不支持的值 · ${esc([...missing].join('、'))}</div>` : ''}<div id="fieldList"></div>`;
+        function show() {
+          $('fieldList').innerHTML =
+            boardRows
+              .map((x, i) => {
+                if (
+                  (onlyChanges && !x.changed) ||
+                  !x.name.toLowerCase().includes(boardQuery.toLowerCase())
+                )
+                  return '';
+                const series = history.map((h) => h.get(x.k)?.value);
+                const nums = series.filter(Number.isFinite);
+                let plot = '';
+                if (Number.isFinite(x.now) && nums.length > 1) {
+                  const lo = Math.min(...nums),
+                    hi = Math.max(...nums);
+                  const points = series
+                    .map((v, j) =>
+                      Number.isFinite(v)
+                        ? `${Number.isFinite(series[j - 1]) ? 'L' : 'M'}${(j * 240) / (series.length - 1)},${hi === lo ? 20 : 37 - 34 * ((v - lo) / (hi - lo))}`
+                        : '',
+                    )
+                    .join(' ');
+                  plot = `<div class="row"><svg viewBox="0 0 240 40" preserveAspectRatio="none" width="100%" height="40"><path d="${points}" stroke="#5ce2bf" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/></svg><small class="mono">${esc(lo)}…${esc(hi)}</small></div>`;
+                }
+                const val = (v) => esc(v === undefined ? '—' : JSON.stringify(v));
+                const t =
+                  x.now === undefined
+                    ? '—'
+                    : Array.isArray(x.now)
+                      ? 'array'
+                      : x.now === null
+                        ? 'null'
+                        : typeof x.now;
+                return `<div class="card ${x.changed ? 'delta' : ''}"><div class="row wrap">${btn('pin:' + i, pins.has(x.pin) ? '★' : '☆', 'link')}<strong class="mono">${esc(x.name)}</strong><small>${esc(t)}</small><span class="sp"></span><small style="color:${x.changed ? 'var(--mint)' : 'var(--dim)'}">${x.change}</small></div><div class="value">${x.changed ? `<span class="muted">${val(x.prior)} → </span>` : ''}${val(x.now)}</div>${plot}</div>`;
+              })
+              .join('') || '<p class="muted">当前没有匹配字段</p>';
+        }
+        $('boardQuery').oninput = (e) => {
+          boardQuery = e.target.value;
+          show();
+        };
+        show();
+      }
+
+      const isLive = document.body.dataset.live === '1';
+      let stream = null,
+        paused = false,
+        lastSeq = 0,
+        skipped = 0,
+        rejected = 0,
+        buffer = [],
+        bufferBytes = 0,
+        lastFrame = 0,
+        connection = '连接中',
+        flushTimer;
+      function liveStatus() {
+        if (!isLive) return;
+        const stale = connection === '已连接' && Date.now() - lastFrame > 3000;
+        const label = paused ? '画面已暂停' : stale ? '等待新帧' : connection;
+        $('source').textContent =
+          '● ' +
+          label +
+          ' · #' +
+          lastSeq +
+          (skipped ? ' · 缺帧 ' + skipped : '') +
+          (rejected ? ' · 拒收 ' + rejected : '');
+        $('source').style.color = label === '已连接' ? 'var(--mint)' : 'var(--amber)';
+        $('freeze').textContent = paused ? '回到实时' : '暂停画面';
+      }
+      function freeze() {
+        if (isLive && !paused) {
+          paused = true;
+          liveStatus();
+        }
+      }
+      function flushLive() {
+        flushTimer = null;
+        if (paused || !buffer.length) return;
+        const active = document.activeElement;
+        const focused = active?.id,
+          caret = active?.selectionStart;
+        const offsets = ['left', 'details', 'view', 'lanes'].map((id) => [id, $(id).scrollTop]);
+        try {
+          const latest = buffer.at(-1).record;
+          if (!lastSeq) return;
+          if (!data.liveRecording && latest.frames[0].tasks.some((t) => t.blackboard)) tab = 5;
+          load(
+            {
+              format: latest.format,
+              version: latest.version,
+              frames: buffer.map((x) => x.record.frames[0]),
+              dropped: lastSeq - buffer.length,
+              liveRecording: true,
+            },
+            true,
+          );
+          if (!editing) {
+            for (const [id, top] of offsets) $(id).scrollTop = top;
+            if (['search', 'boardQuery'].includes(focused) && $(focused)) {
+              $(focused).focus({ preventScroll: true });
+              $(focused).setSelectionRange(caret, caret);
+            }
+          }
+        } catch (e) {
+          notice(e.message);
+          buffer = [];
+          bufferBytes = 0;
+        }
+        liveStatus();
+      }
+      function connect(retry = false) {
+        $('freeze').hidden = editing;
+        $('open').hidden = $('watch').hidden = true;
+        stream = new EventSource('events');
+        stream.onopen = () => {
+          connection = lastFrame ? '已连接' : '等待新帧';
+          liveStatus();
+        };
+        stream.onerror = () => {
+          connection = '正在重连';
+          if (stream.readyState === EventSource.CLOSED) setTimeout(() => connect(true), 1000);
+          liveStatus();
+        };
+        stream.onmessage = (e) => {
+          const { records, last, bad } = JSON.parse(e.data);
+          const first = last - records.length + 1;
+          if (first > lastSeq + 1) skipped += first - lastSeq - 1;
+          records.forEach((record, i) => {
+            if (first + i <= lastSeq) return;
+            const bytes = JSON.stringify(record).length * 2;
+            buffer.push({ record, bytes });
+            bufferBytes += bytes;
+            while (buffer.length > 120 || bufferBytes > 16 * 1024 * 1024)
+              bufferBytes -= buffer.shift().bytes;
+            lastSeq = first + i;
+          });
+          rejected = bad;
+          lastFrame = Date.now();
+          connection = '已连接';
+          if (!paused && !flushTimer) flushTimer = setTimeout(flushLive, 75);
+          liveStatus();
+        };
+        stream.addEventListener('heartbeat', (e) => {
+          rejected = +e.data;
+          liveStatus();
+        });
+        stream.addEventListener('end', () => {
+          stream.close();
+          connection = '数据源已结束';
+          liveStatus();
+        });
+        $('freeze').onclick = () => {
+          stop();
+          paused = !paused;
+          if (!paused) flushLive();
+          liveStatus();
+        };
+        if (!retry) setInterval(liveStatus, 1000);
+        liveStatus();
+      }
+
       function load(d, live = false) {
         if (d?.format !== 'nebulabt.studio/1' || !Array.isArray(d.frames) || !d.frames.length)
           throw Error('请选择 NebulaBT Studio JSON 记录');
@@ -636,7 +896,10 @@
         index = live || !d.demo ? frames.length - 1 : Math.min(2, frames.length - 1);
         if (!live) {
           selected = '';
-          tab = 0;
+          tab = d.board_demo ? 5 : 0;
+          boardQuery = '';
+          onlyChanges = false;
+          pins.clear();
           query = '';
           zoom = 1;
         }
@@ -784,6 +1047,9 @@
         const waits = blockers(r);
         let html = `<div class="row">${badge(r.state)}<small>${esc(r.group || '独立任务')}</small></div><h1 style="margin:9px 0">${esc(r.name)}</h1>`;
         if (r.task_id !== r.name) html += `<code>${esc(r.task_id)}</code>`;
+        if (r.inspection_error)
+          html += '<div class="chain">详情不可用 · ' + esc(r.inspection_error) + '</div>';
+        if (r.blackboard && tab !== 5) html += btn('tab:5', '查看黑板 ↗', 'link');
         if (r.storage) html += '<div class="chain">工作流持久化失败</div>';
         if (r.restored) html += '<p>已从持久化记录恢复</p>';
         if (r.state === 'PENDING') html += '<p>尚未调度，检查上游依赖和并发上限。</p>';
@@ -910,7 +1176,7 @@
         leftPanel();
         $('tabs').innerHTML =
           '<nav class="wrap">' +
-          ['工作流', '行为树', '资源', '事件', '指标']
+          ['工作流', '行为树', '资源', '事件', '指标', '黑板']
             .map((v, i) => btn('tab:' + i, v, i === tab ? 'on' : ''))
             .join('') +
           '</nav><div class="sp"></div>' +
@@ -978,6 +1244,10 @@
               .join('') +
             '</div>' +
             btn('metrics', '导出指标 CSV');
+        if (tab === 5) {
+          boardPanel(current);
+          $('legend').textContent = '只读 · 仅显示宿主明确允许的字段 · 曲线按采样帧排列';
+        }
         timeline();
       }
       function zoomButtons() {
@@ -989,6 +1259,7 @@
         $('play').textContent = '▶';
       }
       function jump(i, j) {
+        freeze();
         stop();
         const old = rows.find((r) => r.key === selected);
         index = Math.max(0, Math.min(frames.length - 1, i));
@@ -998,6 +1269,7 @@
         render();
       }
       function play() {
+        freeze();
         if (playing) return stop();
         if (index === frames.length - 1) jump(0);
         const tick = () => {
@@ -1017,7 +1289,7 @@
       function focusTask(i) {
         selected = rows[i].key;
         treeFocus = 0;
-        if (tab > 1) tab = 0;
+        if (tab > 1 && tab !== 5) tab = 0;
         render();
         $('details').scrollTop = 0;
         $('view').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1033,6 +1305,16 @@
         if (editing) {
           editAction(op, i);
           return;
+        }
+        if (op === 'changes') {
+          onlyChanges = !onlyChanges;
+          render();
+        }
+        if (op === 'pin') {
+          const pin = boardRows[i].pin;
+          if (pins.has(pin)) pins.delete(pin);
+          else pins.add(pin);
+          render();
         }
         if (op === 'task') focusTask(i);
         if (op === 'tab') {
@@ -1098,7 +1380,17 @@
         if (e.key === 'ArrowLeft') jump(index - 1);
         if (e.key === 'ArrowRight') jump(index + 1);
       });
-      $('export').onclick = () => save('studio.json', JSON.stringify(data));
+      $('export').onclick = () => {
+        const hasBoard = data.frames.some((f) => f.tasks.some((t) => t.blackboard));
+        const include =
+          hasBoard && window.confirm('要把已采集的黑板值写入文件吗？选“取消”仍会下载不含黑板的记录。');
+        const text = include
+          ? JSON.stringify(data)
+          : JSON.stringify(data, (key, v) =>
+              key === 'blackboard' || key === 'board_omitted' ? undefined : v,
+            );
+        save(include ? 'studio-with-values.json' : 'studio.json', text);
+      };
       $('open').onclick = () => $('file').click();
       function unwatch() {
         watching = null;
@@ -1459,7 +1751,9 @@
         document.body.classList.toggle('edit', edit);
         $('monitor').classList.toggle('on', !edit);
         $('editor').classList.toggle('on', edit);
-        for (const id of ['open', 'watch', 'export', 'source']) $(id).hidden = edit;
+        for (const id of ['open', 'watch']) $(id).hidden = edit || isLive;
+        for (const id of ['export', 'source']) $(id).hidden = edit;
+        $('freeze').hidden = edit || !isLive;
         render();
       }
       $('editor').onclick = () => mode(true);
@@ -1486,6 +1780,7 @@
             },
           ],
         });
+      if (isLive) connect();
     </script>
   </body>
 </html>

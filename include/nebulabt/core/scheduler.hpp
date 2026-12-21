@@ -92,6 +92,7 @@ public:
 private:
   friend struct detail::EngineCore;
   friend class Engine;
+  friend class StudioRecorder;
   uint64_t max_queue_delay_ms_ = 0;
   uint64_t max_timer_lateness_ms_ = 0;
   Clock::time_point job_start_{};

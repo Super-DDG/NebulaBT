@@ -7,11 +7,12 @@
 #include <cstdlib>
 #include <iostream>
 #include <thread>
+#include <sstream>
+#include <future>
 
 using namespace nebulabt;
 using namespace std::chrono_literals;
 using S = TaskState;
-using C = ChildStatus;
 
 #define CHECK(expr)                                                                                \
   do {                                                                                             \
@@ -68,13 +69,81 @@ void record() {
   CHECK(nlohmann::json::parse(in) == report);
   std::filesystem::remove(path);
 }
+void board() {
+  Engine e(std::make_shared<VirtualClock>());
+  TaskSpec spec;
+  spec.task_id = "arm";
+  spec.params = {{"position", "12"}, {"secret", "DO_NOT_SEND"}, {"large", "VALUE_TOO_BIG"}};
+  auto t = e.submitFromText(tree(R"(<WaitForSignal key="go"/>)"), spec);
+  spec.task_id = "other";
+  spec.params["position"] = "PRIVATE";
+  auto other = e.submitFromText(tree(R"(<AlwaysSuccess/>)"), spec);
+  e.advanceTime(0);
+  StudioOptions options;
+  options.blackboard_keys["arm"] = {"position", "missing", "large"};
+  options.max_value_bytes = 10;
+  StudioRecorder studio(2, options);
+  studio.capture(e, {}, {other});
+  std::ostringstream stream;
+  studio.stream(stream);
+  auto frame = nlohmann::json::parse(stream.str())["frames"][0];
+  CHECK(stream.str().back() == '\n' && stream.str().find("DO_NOT_SEND") == std::string::npos);
+  CHECK(stream.str().find("PRIVATE") == std::string::npos &&
+        stream.str().find("VALUE_TOO_BIG") == std::string::npos);
+  CHECK(frame["tasks"][0]["blackboard"].size() == 1);
+  CHECK(frame["tasks"][0]["blackboard"]["position"] == "12");
+  CHECK(frame["tasks"][0]["board_omitted"][0] == "large");
+  CHECK(!frame["tasks"][1].contains("blackboard"));
+  CHECK(!frame["tasks"][0].contains("tree"));
+  CHECK(e.publishSignal("go", true));
+  e.advanceTime(1);
+  studio.capture(e, {}, {t}, true);
+  std::ostringstream latest;
+  studio.stream(latest);
+  auto msg = nlohmann::json::parse(latest.str());
+  CHECK(msg["frames"].size() == 1 && msg["frames"][0]["tasks"][0]["state"] == "SUCCEEDED");
+  CHECK(msg["frames"][0]["tasks"][0]["blackboard"]["position"] == "12");
+  options.blackboard_keys["arm"] = {"@task_id"};
+  bool invalid = false;
+  try {
+    StudioRecorder bad(2, options);
+  } catch (const std::invalid_argument&) {
+    invalid = true;
+  }
+  CHECK(invalid);
+}
+
+void busy() {
+  Engine engine;
+  std::promise<void> entered, resume;
+  auto gate = resume.get_future().share();
+  engine.onStateChanged([&](const TaskTransition& t) {
+    if (t.to == S::Running) {
+      entered.set_value();
+      gate.wait();
+    }
+  });
+  auto task = engine.submitFromText(ok);
+  CHECK(entered.get_future().wait_for(5s) == std::future_status::ready);
+  StudioOptions options;
+  options.inspection_timeout = 10ms;
+  StudioRecorder r(2, options);
+  r.capture(engine, {}, {}, true);
+  r.capture(engine, {}, {}, true);
+  auto frames = r.report()["frames"];
+  CHECK(frames[0]["tasks"][0]["inspection_error"] == "inspection timeout");
+  CHECK(frames[1]["tasks"][0]["inspection_error"] == "previous inspection pending");
+  resume.set_value();
+  CHECK(task.waitFor(5s) == S::Succeeded);
+}
 void manual() {
   Engine engine;
   engine.setExternalLoop(true);
   auto t = engine.submitFromText(tree(R"(<WaitForSignal key="ready"/>)"));
   engine.poll();
   StudioRecorder recorder;
-  recorder.capture(engine);
+  recorder.capture(engine, {}, {}, true);
+  CHECK(recorder.report()["frames"][0]["tasks"][0].contains("inspection_error"));
   CHECK(recorder.report()["frames"][0]["tasks"][0]["waiting_signals"][0] == "ready");
   CHECK(t.cancel());
   engine.poll();
@@ -83,4 +152,6 @@ void manual() {
 int main() {
   record();
   manual();
+  board();
+  busy();
 }

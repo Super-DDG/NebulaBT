@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.16.1-rc.1] - Unreleased
+
+- Added a loopback Studio bridge, JSON Lines streaming and opt-in root blackboard fields.
+- Added live pause, resume, field pinning, diffs, numeric trends and export controls.
+- Active inspections share a scheduler job and a timeout. Rebuild clients using StudioRecorder.
+
 ## [1.16.0-rc.1] - Unreleased
 
 - Added StudioRecorder, offline Studio reports, visual XML editing and browser regression tests.

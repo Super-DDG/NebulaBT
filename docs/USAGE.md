@@ -1273,7 +1273,7 @@ studio.write("run.json");
 
 通过 `nebula studio report.html run.json` 生成报告，也可在页面打开 JSON。
 支持文件选择 API 的 Chromium 浏览器可以点击“跟踪文件”，每秒读取一次更新。
-最后一个参数开启行为树详情，每个运行任务最多可能等待调度器两秒。
+最后一个参数开启行为树详情，运行任务共用一次调度检查，默认等待上限 150 毫秒。
 手动轮询模式和低延迟场景请用默认 false。每帧最多导出每任务 64 条近期日志和
 128 条事件头。任务标识、节点名、主题和关联 ID 仍需按业务要求处理。
 
@@ -1281,3 +1281,37 @@ studio.write("run.json");
 编辑的是独立文档，修改后务必导出。页面只做基础结构检查，
 导出后使用 `nebula validate tree.xml` 及业务宿主验证自定义节点。
 详见[完整接入示例](STUDIO.md)。
+
+## M08.1 Live Studio
+
+构建工具后，在 Linux 或 macOS 上运行以下命令。实时查看服务使用 Python 3 标准库。
+
+```sh
+./build/dev/tools/nebula-live --demo
+```
+
+打开终端打印的网址，选择“黑板”，观察传送带位置和工件编号。点击星号置顶字段，
+开启“只看变化”过滤未变化的字段。“暂停画面”只冻结视图，业务仍在运行。
+拖动时间线也会暂停画面。“回到实时”跳到最新帧。按 Ctrl+C 停止服务。
+离线示例可用 `nebula studio board.html --sample` 生成。
+
+业务接入时给任务设置稳定、唯一的 task_id。以下示例只允许查看 Conveyor 的两个根黑板键。
+
+```cpp
+nebulabt::StudioOptions options;
+options.blackboard_keys["Conveyor"] = {"station", "reading"};
+nebulabt::StudioRecorder recorder(60, options);
+// 在独立宿主线程中周期调用以下两行
+recorder.capture(engine, {}, {task}, true);
+recorder.stream(std::cout);
+```
+
+以 `./your_host | nebula-live` 启动。标准输出只写采样数据，普通日志走标准错误。
+管道可能阻塞，避免从调度回调或实时控制线程写入。请在宿主中处理管道关闭和 SIGPIPE。
+每条记录上限 1 MiB，服务保留最近 120 帧且总量不超过 16 MiB。断线重连仅限
+同一次服务会话，重启服务后需要打开新网址。只支持本机只读查看，不向设备下发命令。
+
+黑板默认关闭，按任务和键名精确选择。允许某个 JSON 根键意味着导出它的整棵子树。
+单值默认限制为序列化后 4096 字节，超限和不支持的值会标注。浏览器导出时可排除
+黑板数据。原始管道和 C++ 报告仍包含已选字段，请勿采集敏感内容。
+手动循环模式下仅采集非终态任务的基础信息。详见[协议和完整示例](STUDIO_LIVE.md)。

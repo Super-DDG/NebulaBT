@@ -79,3 +79,9 @@ before a dependent can start. Single-tree journals retain their existing API.
 [ADR-010](docs/adr/ADR-010-studio.md) describes the sampling boundary.
 The runtime exposes versioned JSON. Only the CLI embeds the HTML application.
 The browser has no engine control channel.
+
+## Live Studio
+
+[ADR-011](docs/adr/ADR-011-live-studio.md) separates observation from transport.
+The engine emits one selected frame on a host-owned stream. A separate process
+pushes updates to a local browser using Server-Sent Events.

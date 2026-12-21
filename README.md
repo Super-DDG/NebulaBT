@@ -12,6 +12,9 @@ deduplicate requests or reconcile outcomes.
 
 ## Try Studio
 
+Try `nebula-live --demo` on a POSIX host with Python 3. Open the printed local URL
+to inspect a real running conveyor tree. [Live guide](docs/STUDIO_LIVE.md).
+
 Run `nebula studio demo.html` and open the file locally. [Studio](docs/STUDIO.md)
 shows task dependencies, resource reservations, owners and event waits in one view.
 The offline editor and replay UI require no separate server or ZeroMQ.

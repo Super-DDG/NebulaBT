@@ -1,5 +1,7 @@
 # NebulaBT Studio
 
+
+For live streaming and explicit blackboard selection, see [Live Studio](STUDIO_LIVE.md).
 Build with NEBULABT_BUILD_TOOLS enabled (default). Generate a self-contained
 interactive example using the actual engine and a virtual clock.
 
@@ -52,8 +54,8 @@ Use `nebula studio report.html run.json` or 打开记录 in an existing report.
 For a group, pass a map such as `{{"delivery", groupHandle}}` as the second
 argument. Pass retained TaskHandles for finished standalone tasks. Use unique
 task IDs for the recording. For an external loop, capture after poll with
-trees=false. With trees=true, call only on a separate host thread. Each active
-task can wait up to two seconds for explain(). Node running_ms accumulates
+trees=false. With trees=true, call only on a separate host thread. All active
+tasks share a 150 ms inspection wait by default. Node running_ms accumulates
 completed intervals in wall-clock time. Frame timestamps use the engine clock.
 
 To follow a file, periodically capture and write from a single host thread.
@@ -72,7 +74,7 @@ not durable recovery storage.
   Bound journal size and sample frequency for resource-constrained targets.
 - Group dependency names remain available after join. Restored outcomes
   lack a live task handle. No missing task history is reconstructed.
-- The JSON format is nebulabt.studio/1. Blackboards, input values and event
+- The JSON format is nebulabt.studio/1. By default blackboards, input values and event
   payloads are omitted. Treat identifiers and topic names as potentially private.
 - No remote execution, interactive breakpoints or hardware fault injection.
   The optional Groot2 adapter remains available.
