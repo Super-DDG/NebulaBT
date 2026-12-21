@@ -420,6 +420,82 @@
         height: calc(100vh - 64px);
         grid-template-columns: 195px minmax(0, 1fr) minmax(340px, 30vw);
       }
+      #tabs button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      body.edit #view {
+        overflow: clip;
+        touch-action: none;
+        cursor: grab;
+        user-select: none;
+      }
+      #world {
+        position: absolute;
+        transform-origin: 0 0;
+        left: 0;
+        top: 0;
+      }
+      #world .node {
+        left: 0;
+        top: 0;
+        width: 174px;
+        height: 68px;
+        cursor: move;
+        border-left: 3px solid var(--tone);
+        touch-action: none;
+      }
+      #world .node strong {
+        flex: 1;
+      }
+      .out {
+        position: absolute;
+        bottom: -8px;
+        left: calc(50% - 8px);
+        width: 16px;
+        height: 16px;
+        background: var(--tone);
+        border: 3px solid #131922;
+        border-radius: 50%;
+        cursor: crosshair;
+      }
+      .out:hover {
+        transform: scale(1.4);
+      }
+      .fold {
+        cursor: pointer;
+        color: var(--tone);
+        padding: 0 4px;
+      }
+      #map {
+        position: absolute;
+        bottom: 12px;
+        right: 12px;
+        width: 132px;
+        height: 82px;
+        background: #0c1017ed;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        cursor: crosshair;
+      }
+      #marquee {
+        position: absolute;
+        border: 1px solid var(--mint);
+        background: #5ce2bf23;
+        pointer-events: none;
+      }
+      #fields label {
+        display: block;
+        font: 12px var(--mono);
+        color: var(--dim);
+        margin: 10px 0;
+      }
+      #fields input,
+      #filterNodes {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+      }
       body.edit footer {
         display: none;
       }
@@ -1004,7 +1080,7 @@
               wires += `<path d="${d}" stroke="#ffc364" stroke-width="2" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)"/>`;
             }
           const info = n.subtitle || n.state + (n.elapsed_ms != null ? ' · ' + fmt(n.elapsed_ms) : '');
-          cards += `<button class="node ${focus === i ? 'active' : ''}" data-act="${mode}:${i}" ${mode === 'xml' ? 'draggable="true"' : ''} style="left:${p.x - w / 2}px;top:${p.y}px;width:${w}px;height:${h}px;--tone:${color(n.state)}" title="${esc(n.name + ' ' + info)}"><span class="row">${dot(n.state)}<strong class="cut">${esc(n.name)}</strong></span><small class="cut">${esc(info)}</small></button>`;
+          cards += `<button class="node ${focus === i ? 'active' : ''}" data-act="${mode}:${i}" style="left:${p.x - w / 2}px;top:${p.y}px;width:${w}px;height:${h}px;--tone:${color(n.state)}" title="${esc(n.name + ' ' + info)}"><span class="row">${dot(n.state)}<strong class="cut">${esc(n.name)}</strong></span><small class="cut">${esc(info)}</small></button>`;
         }
         const v = $('view'),
           x = v.scrollLeft,
@@ -1306,13 +1382,10 @@
       function action(a) {
         const [op, arg, extra] = a.split(':'),
           i = Number(arg);
+        if (editing) return editAction(op, i);
         if (['minus', 'reset', 'plus'].includes(op)) {
           zoom = op === 'reset' ? 1 : Math.max(0.4, Math.min(2, zoom + (op === 'plus' ? 0.1 : -0.1)));
           render();
-          return;
-        }
-        if (editing) {
-          editAction(op, i);
           return;
         }
         if (op === 'changes') {
@@ -1501,6 +1574,7 @@
         const tree = trees[treeIndex];
         xmlNodes = [...tree.querySelectorAll('*')];
         chosen = Math.min(chosen, Math.max(0, xmlNodes.length - 1));
+        if (!selection.has(chosen)) selection = new Set([chosen]);
         return { doc, trees, tree };
       }
       function checkXML(trees) {
@@ -1537,7 +1611,327 @@
         }
         return errors;
       }
+
+      // Layout belongs to the current tree view. Never write coordinates into BT.CPP XML.
+      let redo = [],
+        clip = [],
+        filterText = '',
+        pinned = {},
+        folded = new Set(),
+        selection = new Set([0]);
+      let camera = null,
+        boxes = [],
+        gesture = null;
+      const board = $('view'),
+        cardW = 174,
+        cardH = 68;
+      function resetCanvas() {
+        pinned = {};
+        folded = new Set();
+        selection = new Set([chosen]);
+        camera = null;
+      }
+      function snapshot() {
+        return {
+          xml,
+          chosen,
+          treeIndex,
+          pinned: { ...pinned },
+          folded: new Set(folded),
+          selection: new Set(selection),
+          camera: camera && { ...camera },
+        };
+      }
+      function restore(from, to) {
+        if (!from.length) return;
+        to.push(snapshot());
+        ({ xml, chosen, treeIndex, pinned, folded, selection, camera } = from.pop());
+        renderEditor();
+      }
+      function bounds() {
+        const visible = boxes.filter(Boolean);
+        const x = Math.min(...visible.map((b) => b.x)) - 24,
+          y = Math.min(...visible.map((b) => b.y)) - 24;
+        return {
+          x,
+          y,
+          w: Math.max(...visible.map((b) => b.x)) + cardW + 24 - x,
+          h: Math.max(...visible.map((b) => b.y)) + cardH + 24 - y,
+        };
+      }
+      function fit() {
+        if (!boxes.some(Boolean)) return;
+        const { x, y, w, h } = bounds(),
+          s = Math.max(0.12, Math.min(1, board.clientWidth / w, board.clientHeight / h));
+        camera = {
+          s,
+          x: (board.clientWidth - w * s) / 2 - x * s,
+          y: (board.clientHeight - h * s) / 2 - y * s,
+        };
+        transform();
+      }
+      function transform() {
+        if (!$('world') || !camera) return;
+        const { x, y, s } = camera;
+        $('world').style.transform = `translate(${x}px,${y}px) scale(${s})`;
+        board.style.backgroundPosition = `${x}px ${y}px`;
+        board.style.backgroundSize = `${20 * s}px ${20 * s}px`;
+        $('tabs').querySelector('[data-act="reset"]').textContent = Math.round(s * 100) + '%';
+        $('viewport').setAttribute('x', -x / s);
+        $('viewport').setAttribute('y', -y / s);
+        $('viewport').setAttribute('width', board.clientWidth / s);
+        $('viewport').setAttribute('height', board.clientHeight / s);
+      }
+      function zoomAt(next, x = board.clientWidth / 2, y = board.clientHeight / 2) {
+        if (!camera) return;
+        const s = Math.min(3, Math.max(0.12, next)),
+          k = s / camera.s;
+        camera = { s, x: x - (x - camera.x) * k, y: y - (y - camera.y) * k };
+        transform();
+      }
+      function path(a, b) {
+        const x = a.x + cardW / 2,
+          y = a.y + cardH,
+          mid = (y + b.y) / 2;
+        return `M${x} ${y} C${x} ${mid} ${b.x} ${mid} ${b.x} ${b.y}`;
+      }
+      function redraw() {
+        let lines = '',
+          mini = '';
+        boxes.forEach((b, i) => {
+          if (!b) return;
+          const card = $('card' + i);
+          card.style.transform = `translate(${b.x}px,${b.y}px)`;
+          const active = selection.has(i);
+          card.classList.toggle('active', active);
+          if (b.parent >= 0)
+            lines += `<path d="${path(boxes[b.parent], { x: b.x + cardW / 2, y: b.y })}" stroke="${active ? '#5ce2bf' : '#547089'}"/>`;
+          mini += `<rect x="${b.x}" y="${b.y}" width="${cardW}" height="${cardH}" rx="10" fill="${active ? '#5ce2bf' : '#607890'}"/>`;
+        });
+        $('wires').innerHTML = lines;
+        const { x, y, w, h } = bounds();
+        $('map').setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+        $('dots').innerHTML = mini;
+        transform();
+      }
+      function drawTree() {
+        boxes = [];
+        if (!xmlNodes.length) {
+          board.textContent = '从节点库添加根节点';
+          return;
+        }
+        const ids = new Map(xmlNodes.map((n, i) => [n, i]));
+        let col = 0;
+        // Assign leaves in execution order, then center each parent over its children.
+        xmlNodes.forEach((node, i) => {
+          const parent = ids.get(node.parentElement) ?? -1;
+          if (parent >= 0 && (!boxes[parent] || folded.has(parent))) return;
+          const depth = parent < 0 ? 0 : boxes[parent].depth + 1;
+          const leaf = folded.has(i) || !node.children.length;
+          boxes[i] = { parent, depth, x: leaf ? col++ * 204 : 0, y: depth * 124 };
+        });
+        let cards = '';
+        for (let i = boxes.length - 1; i >= 0; i--) {
+          const b = boxes[i],
+            node = xmlNodes[i];
+          if (!b) continue;
+          if (node.children.length && !folded.has(i)) {
+            b.x =
+              (boxes[ids.get(node.firstElementChild)].x + boxes[ids.get(node.lastElementChild)].x) / 2;
+          }
+          const group = controls.includes(node.tagName),
+            dec = decorators.includes(node.tagName);
+          const tone = group ? '#80baff' : dec ? '#c7a5ff' : '#5ce2bf';
+          const subtitle =
+            [...node.attributes].map((a) => a.name + '=' + a.value).join('  ') ||
+            (group ? '控制节点' : dec ? '装饰节点' : '动作与条件');
+          const fold = node.children.length
+            ? `<span class="fold" data-fold="${i}" title="折叠或展开">${folded.has(i) ? '＋' : '−'}</span>`
+            : '';
+          const port =
+            group || dec || node.children.length
+              ? '<span class="out" title="从这里拖向子节点"></span>'
+              : '';
+          cards += `<button id="card${i}" data-act="xml:${i}" data-id="${i}" class="node" style="--tone:${tone}" title="${esc(node.tagName + ' ' + subtitle)}"><span class="row"><strong class="cut">${esc(node.tagName)}</strong>${fold}</span><small class="cut">${esc(subtitle)}</small>${port}</button>`;
+        }
+        boxes.forEach((b, i) => Object.assign(b, pinned[i]));
+        board.innerHTML = `<div id="world"><svg width="1" height="1" style="overflow:visible;pointer-events:none;position:absolute" fill="none" stroke-width="2"><g id="wires"></g><path id="wire" stroke="#5ce2bf" stroke-dasharray="6 4"/></svg>${cards}</div><div id="marquee" hidden></div><svg id="map" aria-label="缩略导航"><g id="dots"></g><rect id="viewport" fill="#5ce2bf13" stroke="#5ce2bf" vector-effect="non-scaling-stroke"/></svg>`;
+        redraw();
+        if (!camera) fit();
+      }
+      function selectNodes(ids) {
+        if (!ids.length) return;
+        selection = new Set(ids);
+        chosen = ids[ids.length - 1];
+        redraw();
+        inspector();
+      }
+      function inspector() {
+        const n = xmlNodes[chosen];
+        $('attrs').value = n ? new XMLSerializer().serializeToString(n.cloneNode(false)) : '';
+        $('fields').innerHTML = n
+          ? [...n.attributes]
+              .map(
+                (a) =>
+                  `<label>${esc(a.name)}<input data-property="${esc(a.name)}" value="${esc(a.value)}"></label>`,
+              )
+              .join('')
+          : '';
+        $('fields').oninput = () => {
+          const copy = n.cloneNode(false);
+          for (const el of $('fields').children)
+            copy.setAttribute(el.firstElementChild.dataset.property, el.firstElementChild.value);
+          $('attrs').value = new XMLSerializer().serializeToString(copy);
+        };
+      }
+      function point(e) {
+        const r = board.getBoundingClientRect();
+        return { x: e.clientX - r.left, y: e.clientY - r.top };
+      }
+      board.addEventListener(
+        'wheel',
+        (e) => {
+          if (!editing || !camera || !$('world') || gesture) return;
+          e.preventDefault();
+          const p = point(e);
+          zoomAt(camera.s * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+        },
+        { passive: false },
+      );
+      board.addEventListener('pointerdown', (e) => {
+        if (!editing || !$('world') || e.button !== 0 || gesture) return;
+        document.activeElement?.blur();
+        if (e.target.closest('#map')) {
+          const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+            $('map').getScreenCTM().inverse(),
+          );
+          camera.x = board.clientWidth / 2 - p.x * camera.s;
+          camera.y = board.clientHeight / 2 - p.y * camera.s;
+          transform();
+          return;
+        }
+        const card = e.target.closest('[data-id]'),
+          id = card ? +card.dataset.id : -1;
+        if (e.target.closest('.fold')) return;
+        const kind = e.target.closest('.out') ? 'link' : card ? 'move' : e.shiftKey ? 'box' : 'pan';
+        const multi = e.shiftKey || e.ctrlKey || e.metaKey;
+        if (kind === 'move' && !selection.has(id) && !multi) selectNodes([id]);
+        gesture = {
+          id,
+          kind,
+          multi,
+          start: point(e),
+          origin: { ...camera },
+          positions: boxes.map((b) => ({ ...b })),
+          pointer: e.pointerId,
+        };
+        e.preventDefault();
+        board.setPointerCapture(e.pointerId);
+      });
+      board.addEventListener('pointermove', (e) => {
+        const g = gesture;
+        if (!g || g.pointer !== e.pointerId) return;
+        const p = point(e),
+          dx = p.x - g.start.x,
+          dy = p.y - g.start.y,
+          s = g.origin.s;
+        if (!g.moved && Math.hypot(dx, dy) < 4) return;
+        if (!g.moved && g.kind === 'move') {
+          if (!selection.has(g.id)) selectNodes([...selection, g.id]);
+          remember();
+        }
+        g.moved = true;
+        if (g.kind === 'pan') {
+          camera.x = g.origin.x + dx;
+          camera.y = g.origin.y + dy;
+          transform();
+        }
+        if (g.kind === 'box') {
+          const m = $('marquee');
+          m.hidden = false;
+          m.style.cssText = `left:${Math.min(g.start.x, p.x)}px;top:${Math.min(g.start.y, p.y)}px;width:${Math.abs(dx)}px;height:${Math.abs(dy)}px`;
+        }
+        if (g.kind === 'move') {
+          for (const id of selection) {
+            const b = g.positions[id];
+            if (!b) continue;
+            pinned[id] = { x: b.x + dx / s, y: b.y + dy / s };
+            Object.assign(boxes[id], pinned[id]);
+          }
+          redraw();
+        }
+        if (g.kind === 'link')
+          $('wire').setAttribute(
+            'd',
+            path(boxes[g.id], { x: (p.x - camera.x) / s, y: (p.y - camera.y) / s }),
+          );
+      });
+      board.addEventListener('pointerup', (e) => {
+        const g = gesture;
+        if (!g || g.pointer !== e.pointerId) return;
+        gesture = null;
+        if (g.kind === 'move' && !g.moved) {
+          const ids = g.multi ? new Set(selection) : new Set();
+          if (ids.has(g.id) && ids.size > 1) ids.delete(g.id);
+          else ids.add(g.id);
+          selectNodes([...ids]);
+        }
+        if (g.kind === 'link') {
+          $('wire').removeAttribute('d');
+          const node = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]');
+          if (node) change('move', node.dataset.id, g.id);
+        }
+        if (g.kind === 'box') {
+          const r = $('marquee').getBoundingClientRect();
+          $('marquee').hidden = true;
+          if (g.moved)
+            selectNodes(
+              boxes.flatMap((b, i) => {
+                const n = $('card' + i).getBoundingClientRect();
+                return n.right >= r.left && n.left <= r.right && n.bottom >= r.top && n.top <= r.bottom
+                  ? [i]
+                  : [];
+              }),
+            );
+        }
+      });
+      board.addEventListener('pointercancel', () => {
+        gesture = null;
+        if (editing) editorGraph();
+      });
+      board.addEventListener('click', (e) => {
+        if (!editing) return;
+        const fold = e.target.closest('.fold');
+        if (!fold) return;
+        e.stopPropagation();
+        const i = +fold.dataset.fold;
+        if (folded.has(i)) folded.delete(i);
+        else folded.add(i);
+        chosen = i;
+        selection = new Set([i]);
+        camera = null;
+        editorGraph();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (!editing || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.isComposing) return;
+        const key = e.key.toLowerCase(),
+          mod = e.ctrlKey || e.metaKey;
+        const op = mod
+          ? { z: e.shiftKey ? 'redo' : 'undo', y: 'redo', c: 'copy', v: 'paste' }[key]
+          : key === 'delete'
+            ? 'delete'
+            : key === 'f'
+              ? 'fit'
+              : null;
+        if (op) {
+          e.preventDefault();
+          editAction(op);
+        }
+      });
+
       function editorGraph() {
+        gesture = null;
+        historyButtons();
         const info = $('validation');
         xmlNodes = [];
         try {
@@ -1553,34 +1947,20 @@
             ? errors.join(' · ')
             : '基础结构检查通过 · 完整校验请运行 nebula validate';
           info.style.color = errors.length ? 'var(--amber)' : 'var(--mint)';
-          graph(
-            xmlNodes.map((n, i) => {
-              const parent = xmlNodes.indexOf(n.parentElement);
-              return {
-                key: i,
-                parents: parent < 0 ? [] : [parent],
-                name: n.tagName,
-                state: 'IDLE',
-                subtitle: [...n.attributes].map((a) => a.name + '=' + a.value).join(' ') || 'BT.CPP',
-              };
-            }),
-            chosen,
-            'xml',
-          );
-          $('attrs').value = xmlNodes[chosen]
-            ? new XMLSerializer().serializeToString(xmlNodes[chosen].cloneNode(false))
-            : '';
+          drawTree();
+          inspector();
         } catch (e) {
           info.textContent = e.message;
           info.style.color = 'var(--red)';
           $('view').textContent = '请先修复右侧 XML';
           $('attrs').value = '';
+          $('fields').replaceChildren();
         }
       }
       function renderEditor() {
         $('view').className = '';
         $('left').innerHTML =
-          '<h2>节点库</h2><small>选中父节点后点击添加</small>' +
+          '<h2>节点库</h2><input type="search" id="filterNodes" placeholder="搜索节点" aria-label="搜索节点">' +
           [
             ['控制', controls],
             ['装饰', decorators],
@@ -1610,27 +1990,51 @@
         $('tabs').innerHTML =
           '<select id="which" aria-label="行为树"></select>' +
           btn('undo', '撤销') +
+          btn('redo', '重做') +
+          btn('copy', '复制') +
+          btn('paste', '粘贴') +
+          btn('layout', '自动布局') +
+          btn('fit', '适配') +
           btn('up', '上移') +
           btn('down', '下移') +
           btn('delete', '删除') +
           '<span class="sp"></span>' +
           zoomButtons();
-        $('legend').textContent = '拖动节点到新父节点 · 直接编辑右侧 XML 可添加自定义节点';
+        $('legend').textContent =
+          '滚轮缩放 · 拖动画布或节点 · Shift 框选 · 从底部圆点拖向子节点连线 · F 适配';
+        const search = $('filterNodes');
+        search.value = filterText;
+        search.oninput = () => {
+          filterText = search.value;
+          for (const el of $('left').querySelectorAll('[data-add]'))
+            el.hidden = !el.dataset.add.toLowerCase().includes(filterText.trim().toLowerCase());
+          for (const h of $('left').querySelectorAll('h3')) {
+            let next = h.nextElementSibling;
+            h.hidden = true;
+            while (next && next.dataset.add) {
+              if (!next.hidden) h.hidden = false;
+              next = next.nextElementSibling;
+            }
+          }
+        };
+        search.oninput();
         $('details').innerHTML =
           '<div class="row"><h2>行为树 XML</h2><span class="sp"></span>' +
           btn('import', '导入') +
           btn('download', '导出 XML', 'primary') +
-          '</div><input type="file" id="xmlFile" accept=".xml" hidden><textarea id="code" spellcheck="false" aria-label="XML"></textarea><div id="validation"></div><hr><h2>所选节点</h2><textarea id="attrs" style="min-height:74px" aria-label="节点属性"></textarea>' +
+          '</div><input type="file" id="xmlFile" accept=".xml" hidden><textarea id="code" spellcheck="false" aria-label="XML"></textarea><div id="validation"></div><hr><h2>所选节点</h2><div id="fields"></div><textarea id="attrs" style="min-height:74px" aria-label="节点属性"></textarea>' +
           btn('apply', '应用标签和属性');
         $('code').value = xml;
         $('code').oninput = (e) => {
           remember();
           xml = e.target.value;
+          resetCanvas();
           editorGraph();
         };
         $('which').onchange = (e) => {
           treeIndex = +e.target.value;
           chosen = 0;
+          resetCanvas();
           editorGraph();
         };
         $('xmlFile').onchange = async (e) => {
@@ -1639,21 +2043,35 @@
             remember();
             xml = value;
             treeIndex = chosen = 0;
+            resetCanvas();
             if (editing) renderEditor();
           }
         };
         editorGraph();
       }
+      function historyButtons() {
+        for (const [id, items] of [
+          ['undo', undo],
+          ['redo', redo],
+          ['paste', clip],
+        ]) {
+          const button = $('tabs').querySelector('[data-act="' + id + '"]');
+          if (button) button.disabled = !items.length;
+        }
+      }
       function remember() {
-        undo.push({ xml, chosen, treeIndex });
+        undo.push(snapshot());
+        redo = [];
         if (undo.length > 60) undo.shift();
+        historyButtons();
       }
       function change(op, tag, index = chosen) {
         try {
           const { doc, tree } = parseXML();
           const n = xmlNodes[index] || tree;
           let target = n;
-          if (op === 'add' || op === 'move') {
+          if (op === 'paste' && !clip.length) throw Error('请先复制节点');
+          if (op === 'add' || op === 'move' || op === 'paste') {
             if (n === tree && tree.children.length) throw Error('请先选中父节点');
             if (
               n !== tree &&
@@ -1664,9 +2082,17 @@
               throw Error('请选中控制或装饰节点');
             if (decorators.includes(n.tagName) && n.children.length)
               throw Error('装饰节点只能有一个子节点');
-            if (op === 'move') {
+            if (op === 'paste') {
+              if (clip.length > 1 && (n === tree || decorators.includes(n.tagName)))
+                throw Error('此处只能粘贴一个节点');
+              for (const copy of clip) {
+                target = doc.importNode(copy, true);
+                n.appendChild(target);
+              }
+            } else if (op === 'move') {
               target = xmlNodes[+tag];
               if (!target || target.contains(n)) throw Error('不能把节点移动到自身或后代');
+              if (target.parentElement === n) return;
             } else {
               const node = new DOMParser().parseFromString(
                 '<' + tag + ' ' + (defaults[tag] || '') + '/>',
@@ -1674,12 +2100,13 @@
               ).documentElement;
               target = doc.importNode(node, true);
             }
-            n.appendChild(target);
+            if (op !== 'paste') n.appendChild(target);
           } else {
             if (n === tree) throw Error('请先添加节点');
             if (op === 'delete') {
               target = n.parentElement;
-              n.remove();
+              for (const id of selection) xmlNodes[id]?.remove();
+              if (!tree.contains(target)) target = tree;
             }
             if (op === 'up' && n.previousElementSibling)
               n.parentElement.insertBefore(n, n.previousElementSibling);
@@ -1700,24 +2127,44 @@
           }
           remember();
           xml = new XMLSerializer().serializeToString(doc);
-          chosen = Math.max(0, [...tree.querySelectorAll('*')].indexOf(target));
+          const nodes = [...tree.querySelectorAll('*')];
+          chosen = Math.max(0, nodes.indexOf(target));
+          const old = new Map(xmlNodes.map((node, i) => [node, i]));
+          const moved = {};
+          nodes.forEach((node, i) => {
+            const id = old.get(node);
+            if (pinned[id]) moved[i] = pinned[id];
+          });
+          if (op === 'apply' && pinned[index]) moved[chosen] = pinned[index];
+          pinned = moved;
+          selection = new Set([chosen]);
+          folded.clear();
+          if (op !== 'apply') camera = null;
           renderEditor();
         } catch (e) {
           notice(e.message);
         }
       }
       function editAction(op, i) {
-        if (op === 'xml') {
-          chosen = i;
-          editorGraph();
-          return;
+        if (op === 'xml') return selectNodes([i]);
+        if (op === 'undo') return restore(undo, redo);
+        if (op === 'redo') return restore(redo, undo);
+        if (op === 'fit') return $('world') && fit();
+        if (op === 'layout') {
+          remember();
+          pinned = {};
+          camera = null;
+          return editorGraph();
         }
-        if (op === 'undo') {
-          if (undo.length) {
-            ({ xml, chosen, treeIndex } = undo.pop());
-            renderEditor();
-          }
-          return;
+        if (['minus', 'plus', 'reset'].includes(op))
+          return camera && zoomAt(op === 'reset' ? 1 : camera.s * (op === 'plus' ? 1.2 : 1 / 1.2));
+        if (op === 'copy') {
+          const nodes = xmlNodes.filter((_, id) => selection.has(id));
+          clip = nodes
+            .filter((n) => !nodes.some((other) => other !== n && other.contains(n)))
+            .map((n) => n.cloneNode(true));
+          historyButtons();
+          return notice('已复制 ' + clip.length + ' 个子树');
         }
         if (op === 'import') return $('xmlFile').click();
         if (op === 'download') {
@@ -1738,9 +2185,9 @@
       });
       document.addEventListener('dragstart', (e) => {
         if (!editing) return;
-        const el = e.target.closest('[draggable=true]');
+        const el = e.target.closest('[data-add][draggable=true]');
         if (el) {
-          dragged = el.dataset.add ? ['add', el.dataset.add] : ['move', el.dataset.act.split(':')[1]];
+          dragged = ['add', el.dataset.add];
           e.dataTransfer.setData('text/plain', dragged.join(':'));
         }
       });
@@ -1755,7 +2202,12 @@
       };
       function mode(edit) {
         stop();
+        gesture = null;
         editing = edit;
+        if (!edit) {
+          board.style.backgroundSize = '';
+          board.style.backgroundPosition = '';
+        }
         zoom = 1;
         document.body.classList.toggle('edit', edit);
         $('monitor').classList.toggle('on', !edit);

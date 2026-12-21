@@ -46,6 +46,7 @@ jobs:
         run: |
           python3 -m pip install playwright==1.55.0 asyncssh==2.25.0
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_browser.py build/tools/nebula
+          STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_canvas.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_live.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_native.py build/studio_host
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_standalone.py build/studio_host

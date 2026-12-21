@@ -30,6 +30,16 @@ intentionally ends with a Dispatch timeout. It does not contact any device.
    Keep a copy of the original XML. Run nebula validate on the exported tree
    and validate custom actions in your host application.
 
+## M08.2 canvas
+
+Drag the background to pan, scroll to zoom around the cursor and press F to fit.
+Shift-drag selects multiple cards. Use the minimap to navigate and the fold button
+to hide descendants. Card positions are local to the view. Drag from a parent output
+to a child card to reparent it. Use the up and down buttons for execution order.
+Copy and paste selected subtrees with Ctrl+C and Ctrl+V. Ctrl+Z and Ctrl+Shift+Z
+undo and redo up to 60 steps. On macOS use Command. Edit fields and apply before
+export. The XML contains no canvas coordinates.
+
 ## Capture a running host
 
 ```cpp
