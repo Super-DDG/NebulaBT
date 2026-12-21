@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## Studio M08.3 - Unreleased
+
+- Add isolated offline simulation, conditional breakpoints, mock outcomes and rewind. Live and recorded observation breakpoints freeze only the viewer.
+
 ## Studio M08.2 - Unreleased
 
 - Add a pan and zoom canvas, minimap, subtree folding, box selection, property fields, node filtering, drag-to-connect and undoable layout changes.

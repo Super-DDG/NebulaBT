@@ -40,6 +40,12 @@ Copy and paste selected subtrees with Ctrl+C and Ctrl+V. Ctrl+Z and Ctrl+Shift+Z
 undo and redo up to 60 steps. On macOS use Command. Edit fields and apply before
 export. The XML contains no canvas coordinates.
 
+## M08.3 visual debugging
+
+Use 离线调试 in the editor for simulated execution. Configure business leaves with a result, virtual duration and JSON writes. Set pre-entry breakpoints, step forward with F10 or rewind up to 200 transitions. The simulator handles basic sequential and fallback control flow. It does not invoke the C++ engine.
+
+In a live or recorded tree, choose 设置观察断点 on a node. Optional status and sampled blackboard equality conditions pause the viewer on matching transitions. Device execution continues. Sampling can miss transitions. See the [worked example and supported nodes](../studio/README.md).
+
 ## Capture a running host
 
 ```cpp

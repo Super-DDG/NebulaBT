@@ -577,6 +577,64 @@
       #source {
         font-variant-numeric: tabular-nums;
       }
+      body.sim .fold,
+      body.sim .out {
+        display: none;
+      }
+      body.sim #world .node {
+        cursor: pointer;
+      }
+      .node.breakpoint:before {
+        content: '';
+        position: absolute;
+        left: -7px;
+        top: -7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #ff657e;
+        border: 2px solid #131922;
+      }
+      .node.executing {
+        outline: 2px solid #ffc364;
+        outline-offset: 3px;
+      }
+      .simValues {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--mint);
+      }
+      body.sim #details label,
+      dialog label {
+        display: block;
+        color: var(--dim);
+        margin: 12px 0;
+      }
+      body.sim #details input,
+      dialog input,
+      dialog select {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+      }
+      body.sim #details textarea {
+        height: 95px;
+        min-height: 65px;
+      }
+      dialog {
+        background: #131922;
+        color: #e8eef6;
+        border: 1px solid #415067;
+        border-radius: 14px;
+        max-width: min(440px, 90vw);
+        padding: 24px;
+      }
+      dialog::backdrop {
+        background: #0009;
+      }
+      #watchError {
+        color: var(--amber);
+      }
     </style>
   </head>
   <body>
@@ -682,6 +740,383 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       }
+
+      // This interpreter only manipulates a private XML snapshot and JSON values.
+      // No scripts, action implementations or remote commands run in this mode.
+      let sim = null;
+      function readJSON(text) {
+        const value = JSON.parse(text);
+        if (!value || Array.isArray(value) || typeof value !== 'object')
+          throw Error('请输入 JSON 对象');
+        return value;
+      }
+      function sameValue(a, b) {
+        if (a === b) return true;
+        if (
+          !a ||
+          !b ||
+          typeof a !== 'object' ||
+          typeof b !== 'object' ||
+          Array.isArray(a) !== Array.isArray(b)
+        )
+          return false;
+        const keys = Object.keys(a);
+        return (
+          keys.length === Object.keys(b).length &&
+          keys.every((k) => Object.hasOwn(b, k) && sameValue(a[k], b[k]))
+        );
+      }
+      function matches(board, key, value) {
+        if (!key) return true;
+        return !!board && Object.hasOwn(board, key) && sameValue(board[key], value);
+      }
+      function enterSimulation() {
+        if (sim) return;
+        try {
+          const { trees, tree } = parseXML(),
+            errors = checkXML(trees);
+          if (errors.length) throw Error(errors[0]);
+          if (xmlNodes.length > 500) throw Error('离线仿真最多支持 500 个节点');
+          const ids = new Map(xmlNodes.map((n, i) => [n, i]));
+          const nodes = xmlNodes.map((n) => {
+            const tag = n.tagName;
+            if (
+              !['Sequence', 'Fallback', 'Inverter', 'ForceSuccess', 'ForceFailure'].includes(tag) &&
+              (n.children.length ||
+                controls.includes(tag) ||
+                decorators.includes(tag) ||
+                ['SubTree', 'Script', 'ScriptCondition'].includes(tag))
+            )
+              throw Error('暂不支持仿真 ' + tag);
+            if ([...n.attributes].some((a) => a.name.startsWith('_')))
+              throw Error('仿真不执行脚本或前后置条件');
+            return {
+              tag,
+              children: [...n.children].map((c) => ids.get(c)),
+              key: n.getAttribute('key'),
+              equals: n.getAttribute('equals'),
+            };
+          });
+          sim = {
+            nodes,
+            root: ids.get(tree.firstElementChild),
+            saved: snapshot(),
+            points: new Map(),
+            mocks: new Map(),
+            initial: { ready: true },
+            timer: null,
+          };
+          mode(true, true);
+        } catch (e) {
+          notice(e.message);
+        }
+      }
+      function endSimulation() {
+        if (!sim) return;
+        clearTimeout(sim.timer);
+        ({ chosen, selection, camera, pinned, folded } = sim.saved);
+        sim = null;
+      }
+      function resetSim() {
+        clearTimeout(sim.timer);
+        sim.timer = null;
+        sim.history = [];
+        sim.state = {
+          stack: [{ id: sim.root, next: 0, entered: false }],
+          board: sim.initial,
+          elapsed: 0,
+          status: {},
+          cost: {},
+          trace: [],
+          done: false,
+        };
+        sim.reason = '准备就绪';
+        sim.hit = null;
+      }
+      function simPanel() {
+        const id = chosen,
+          point = sim.points.get(id),
+          n = sim.nodes[id];
+        const mock = sim.mocks.get(id) || { result: 'SUCCESS', ms: 0, write: {} };
+        $('details').innerHTML =
+          `<h2>${esc(n.tag)} · #${id + 1}</h2><p class="muted">进入节点前检查断点，留空表示无条件。</p>
+        <label>黑板键<input id="breakKey" placeholder="ready" value="${esc(point?.key)}"></label>
+        <label>等于（JSON 值）<input id="breakValue" value="${esc(JSON.stringify(point ? point.value : true))}"></label>
+        ${btn('setPoint', point ? '更新断点' : '设置断点', 'primary')} ${point ? btn('clearPoint', '移除断点') : ''}
+        ${
+          !n.children.length && !['AlwaysSuccess', 'AlwaysFailure', 'CheckState'].includes(n.tag)
+            ? `<hr><h2>模拟返回</h2>
+        <select id="mockResult">${['SUCCESS', 'FAILURE'].map((s) => `<option ${s === mock.result ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <label>耗时（虚拟毫秒）<input type="number" min="0" id="mockMs" value="${mock.ms}"></label>
+        <label>执行后写入黑板<textarea id="mockWrite">${esc(JSON.stringify(mock.write))}</textarea></label>${btn('setMock', '保存模拟并重置')}`
+            : ''
+        }
+        <hr><h2>初始黑板</h2><textarea id="initialBoard">${esc(JSON.stringify(sim.initial, null, 2))}</textarea>${btn('setBoard', '应用并重置')}`;
+      }
+      function simPaint(follow = true) {
+        const s = sim.state,
+          top = s.stack.at(-1);
+        if (follow) {
+          chosen = top?.id ?? sim.root;
+          selection = new Set([chosen]);
+          simPanel();
+        }
+        const activeIds = new Set(s.stack.map((f) => f.id));
+        for (const [id, n] of sim.nodes.entries()) {
+          const el = $('card' + id),
+            state = s.status[id] || 'IDLE';
+          el.classList.toggle('active', selection.has(id));
+          el.classList.toggle('breakpoint', sim.points.has(id));
+          el.classList.toggle('executing', activeIds.has(id));
+          el.style.setProperty('--tone', color(state));
+          el.querySelector('small').textContent =
+            state + (s.cost[id] != null ? ' · ' + s.cost[id] + ' ms' : '');
+        }
+        if (follow) {
+          const el = $('card' + chosen).getBoundingClientRect(),
+            r = board.getBoundingClientRect();
+          if (el.left < r.left || el.right > r.right || el.top < r.top || el.bottom > r.bottom) {
+            camera.x += r.left + r.width / 2 - el.left - el.width / 2;
+            camera.y += r.top + r.height / 2 - el.top - el.height / 2;
+          }
+          redraw();
+        }
+        $('left').innerHTML =
+          `<h2>仿真黑板</h2><pre class="simValues">${esc(JSON.stringify(s.board, null, 2))}</pre>
+          <h3>断点 · ${sim.points.size}</h3>${[...sim.points].map(([i, p]) => btn('xml:' + i, '#' + (i + 1) + ' ' + sim.nodes[i].tag + (p.key ? ' · ' + p.key : ''), 'item')).join('')}
+          <h3>执行记录 · ${s.trace.length}</h3>${s.trace
+            .slice(-50)
+            .reverse()
+            .map((t) =>
+              btn('xml:' + t.id, t.ms + ' ms · ' + sim.nodes[t.id].tag + ' ' + t.status, 'item'),
+            )
+            .join('')}`;
+        $('legend').innerHTML =
+          `<strong id="simReason">${esc(sim.reason)}</strong><span>${s.elapsed} ms · 虚拟时间</span><span>离线仿真 · 业务动作默认模拟成功</span>`;
+        for (const field of $('details').querySelectorAll('input,textarea,select,button'))
+          field.disabled = !!sim.timer;
+        for (const op of ['step', 'run', 'back', 'halt']) {
+          $('tabs').querySelector(`[data-act="${op}"]`).disabled =
+            op === 'halt' ? !sim.timer : !!sim.timer || (op === 'back' ? !sim.history.length : s.done);
+        }
+      }
+      function showSimulation() {
+        $('tabs').innerHTML =
+          btn('run', '继续', 'primary') +
+          btn('halt', '暂停') +
+          btn('step', '单步') +
+          btn('back', '上一步') +
+          btn('restart', '重置') +
+          btn('fit', '适配') +
+          '<span class="sp"></span>' +
+          btn('exitSim', '返回编辑');
+        resetCanvas();
+        resetSim();
+        drawTree();
+        simPaint();
+      }
+      function advanceSim(auto) {
+        const s = sim.state;
+        if (s.done) return;
+        const f = s.stack.at(-1),
+          id = f.id,
+          n = sim.nodes[id],
+          point = sim.points.get(id);
+        if (auto && !f.entered && sim.hit !== id && point && matches(s.board, point.key, point.value)) {
+          sim.hit = id;
+          sim.reason = '断点命中 · ' + n.tag;
+          sim.timer = null;
+          simPaint();
+          return;
+        }
+        sim.hit = null;
+        sim.history.push({
+          ...s,
+          stack: s.stack.map((x) => ({ ...x })),
+          cost: { ...s.cost },
+          status: { ...s.status },
+          trace: s.trace.slice(),
+        });
+        if (sim.history.length > 200) sim.history.shift();
+        let result;
+        if (!f.entered) {
+          f.entered = true;
+          f.start = s.elapsed;
+          if (!n.children.length) {
+            const mock = sim.mocks.get(id);
+            if (n.tag === 'AlwaysSuccess') result = 'SUCCESS';
+            else if (n.tag === 'AlwaysFailure') result = 'FAILURE';
+            else if (n.tag === 'CheckState')
+              result =
+                Object.hasOwn(s.board, n.key) &&
+                (n.equals === null || String(s.board[n.key]) === n.equals)
+                  ? 'SUCCESS'
+                  : 'FAILURE';
+            else {
+              result = mock?.result || 'SUCCESS';
+              s.elapsed += mock?.ms || 0;
+              if (mock) s.board = { ...s.board, ...mock.write };
+            }
+          }
+        } else {
+          const last = f.last;
+          if (n.tag === 'Inverter') result = last === 'SUCCESS' ? 'FAILURE' : 'SUCCESS';
+          else if (n.tag === 'ForceSuccess') result = 'SUCCESS';
+          else if (n.tag === 'ForceFailure') result = 'FAILURE';
+          else if (
+            f.next === n.children.length ||
+            (n.tag === 'Sequence' && last === 'FAILURE') ||
+            (n.tag === 'Fallback' && last === 'SUCCESS')
+          )
+            result = last;
+        }
+        if (result) {
+          s.stack.pop();
+          s.cost[id] = s.elapsed - f.start;
+          if (s.stack.length) s.stack.at(-1).last = result;
+          else s.done = true;
+        } else s.stack.push({ id: n.children[f.next++], next: 0, entered: false });
+        s.status[id] = result || 'RUNNING';
+        s.trace.push({ id, ms: s.elapsed, status: s.status[id] });
+        sim.reason = s.done ? '仿真结束 · ' + result : auto ? '运行中' : '单步完成';
+        sim.timer = auto && !s.done ? setTimeout(() => advanceSim(true), 320) : null;
+        simPaint();
+      }
+      function simAction(op, i) {
+        try {
+          if (op === 'exitSim') return mode(true);
+          if (op === 'fit') return fit();
+          if (op === 'halt') {
+            clearTimeout(sim.timer);
+            sim.timer = null;
+            sim.reason = '已暂停';
+            return simPaint();
+          }
+          if (op === 'restart') {
+            resetSim();
+            return simPaint();
+          }
+          if (sim.timer) return;
+          if (op === 'xml') {
+            selectNodes([i]);
+            return;
+          }
+          if (op === 'step' || op === 'run') return advanceSim(op === 'run');
+          if (op === 'back' && sim.history.length) {
+            sim.state = sim.history.pop();
+            sim.hit = null;
+            sim.reason = '已回退';
+            return simPaint();
+          }
+          if (op === 'setPoint') {
+            const key = $('breakKey').value.trim();
+            sim.points.set(chosen, { key, value: key ? JSON.parse($('breakValue').value) : true });
+          }
+          if (op === 'clearPoint') sim.points.delete(chosen);
+          if (op === 'setMock') {
+            const ms = Number($('mockMs').value);
+            if (!Number.isSafeInteger(ms) || ms < 0 || ms > 86400000)
+              throw Error('模拟耗时应在 0 到 86400000 毫秒之间');
+            sim.mocks.set(chosen, {
+              result: $('mockResult').value,
+              ms,
+              write: readJSON($('mockWrite').value),
+            });
+            resetSim();
+          }
+          if (op === 'setBoard') {
+            sim.initial = readJSON($('initialBoard').value);
+            resetSim();
+          }
+          simPanel();
+          simPaint(false);
+        } catch (e) {
+          notice('请检查调试参数：' + e.message);
+        }
+      }
+
+      // Use a structural index as well as a path, since siblings can share a name.
+      const watches = new Map();
+      function watchId(task, i, node) {
+        return JSON.stringify([task.task_id, i, node.path, node.type]);
+      }
+      function sampleHit(previous, current) {
+        if (!watches.size || !Array.isArray(current?.tasks)) return;
+        for (const task of current.tasks) {
+          if (!task.tree) continue;
+          const before = previous?.tasks.find((t) => t.task_id === task.task_id);
+          const prev = flatten(before?.tree);
+          for (const { key, node } of flatten(task.tree)) {
+            const rule = watches.get(watchId(task, key, node));
+            if (!rule) continue;
+            const old = prev[key]?.node;
+            const match = (t, n) =>
+              n &&
+              n.path === node.path &&
+              n.type === node.type &&
+              (!rule.status || rule.status === n.status) &&
+              matches(t.blackboard, rule.key, rule.value);
+            if (
+              match(task, node) &&
+              (!match(before, old) || old.status !== node.status || old.attempts !== node.attempts)
+            )
+              return { task: task.task_id, key, name: node.name || node.type };
+          }
+        }
+      }
+      function land(hit, i) {
+        stop();
+        freeze();
+        index = i;
+        tab = 1;
+        selected = 't' + hit.task;
+        treeFocus = hit.key;
+        render();
+        $('details').scrollTop = 0;
+        $('view').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        notice('观察断点命中 · ' + hit.task + ' / ' + hit.name + ' · 仅暂停画面');
+      }
+      function configureWatch() {
+        stop();
+        freeze();
+        const task = rows.find((r) => r.key === selected),
+          node = treeNodes[treeFocus].node;
+        const id = watchId(task, treeFocus, node),
+          rule = watches.get(id);
+        const dialog = document.createElement('dialog');
+        dialog.innerHTML = `<h2>观察断点 · ${esc(node.name || node.type)}</h2><p>仅暂停画面，不暂停设备。实时模式下请在保存后回到实时。</p>
+          <label>节点状态<select id="watchState"><option value="">任意状态变化或新尝试</option>${['RUNNING', 'SUCCESS', 'FAILURE', 'IDLE', 'SKIPPED'].map((v) => `<option>${v}</option>`).join('')}</select></label>
+          <label>黑板键（可选）<input id="watchKey" value="${esc(rule?.key)}"></label>
+          <label>等于（JSON 值）<input id="watchValue" value="${esc(JSON.stringify(rule ? rule.value : true))}"></label>
+          <p id="watchError"></p><button id="saveWatch" class="primary">保存断点</button> ${rule ? '<button id="removeWatch">删除断点</button>' : ''} <button id="closeWatch">取消</button>`;
+        document.body.append(dialog);
+        $('watchState').value = rule?.status || '';
+        dialog.onclose = () => {
+          dialog.remove();
+          render();
+        };
+        $('closeWatch').onclick = () => dialog.close();
+        if (rule)
+          $('removeWatch').onclick = () => {
+            watches.delete(id);
+            dialog.close();
+          };
+        $('saveWatch').onclick = () => {
+          try {
+            const key = $('watchKey').value.trim();
+            watches.set(id, {
+              key,
+              status: $('watchState').value,
+              value: key ? JSON.parse($('watchValue').value) : true,
+            });
+            dialog.close();
+          } catch {
+            $('watchError').textContent = '条件值需要合法 JSON';
+          }
+        };
+        dialog.showModal();
+      }
+
       function normalize(f) {
         const active = new Map(f.tasks.map((t) => [t.task_id, t])),
           out = [];
@@ -916,11 +1351,20 @@
           records.forEach((record, i) => {
             if (first + i <= lastSeq) return;
             const bytes = JSON.stringify(record).length * 2;
+            const hit =
+              !editing && !paused && watches.size
+                ? sampleHit(buffer.at(-1)?.record.frames[0], record.frames[0])
+                : null;
             buffer.push({ record, bytes });
             bufferBytes += bytes;
             while (buffer.length > 120 || bufferBytes > 16 * 1024 * 1024)
               bufferBytes -= buffer.shift().bytes;
             lastSeq = first + i;
+            if (hit && buffer.length) {
+              clearTimeout(flushTimer);
+              flushLive();
+              if (buffer.length && data.liveRecording) land(hit, frames.length - 1);
+            }
           });
           rejected = bad;
           lastFrame = Date.now();
@@ -980,6 +1424,7 @@
         frames = next;
         index = live || !d.demo ? frames.length - 1 : Math.min(2, frames.length - 1);
         if (!live) {
+          watches.clear();
           selected = '';
           tab = d.board_demo ? 5 : 0;
           boardQuery = '';
@@ -1249,6 +1694,7 @@
         return waiting.find((r) => r.blocked_by.some((k) => ids.has(k))) || waiting[0];
       }
       function render() {
+        if (sim) return showSimulation();
         if (editing) {
           renderEditor();
           return;
@@ -1287,10 +1733,18 @@
           else {
             if (treeFocus >= treeNodes.length) treeFocus = 0;
             graph(treeNodes, treeFocus, 'tree');
+            const cards = $('view').querySelectorAll('.node');
+            for (const entry of treeNodes) {
+              const el = cards[entry.key];
+              if (el) {
+                el.classList.toggle('breakpoint', watches.has(watchId(current, entry.key, entry.node)));
+                el.classList.toggle('executing', entry.state === 'RUNNING');
+              }
+            }
             const n = treeNodes[treeFocus].node;
             $('details').insertAdjacentHTML(
               'afterbegin',
-              `<h2>${esc(n.type)}</h2><code>${esc(n.path)}</code>${kv('结束区间累计耗时', fmt(n.running_ms))}${kv('尝试次数', n.attempts || 0)}<hr>`,
+              `<h2>${esc(n.type)}</h2><code>${esc(n.path)}</code>${kv('结束区间累计耗时', fmt(n.running_ms))}${kv('尝试次数', n.attempts || 0)}${kv('最近状态变化时间', fmt(n.last_ms))}${btn('watchNode', watches.has(watchId(current, treeFocus, n)) ? '● 编辑观察断点' : '设置观察断点')}${watches.size ? btn('clearWatches', '清空断点 · ' + watches.size) : ''}<hr>`,
             );
           }
         }
@@ -1365,6 +1819,8 @@
             Math.max(100, frames[index + 1].ms - frame.ms) / parseFloat($('speed').value),
           );
           playing = setTimeout(() => {
+            const hit = sampleHit(frames[index], frames[index + 1]);
+            if (hit) return land(hit, index + 1);
             jump(index + 1);
             tick();
           }, delay);
@@ -1382,6 +1838,14 @@
       function action(a) {
         const [op, arg, extra] = a.split(':'),
           i = Number(arg);
+        if (sim) return simAction(op, i);
+        if (op === 'simulate') return enterSimulation();
+        if (op === 'watchNode') return configureWatch();
+        if (op === 'clearWatches') {
+          watches.clear();
+          render();
+          return;
+        }
         if (editing) return editAction(op, i);
         if (['minus', 'reset', 'plus'].includes(op)) {
           zoom = op === 'reset' ? 1 : Math.max(0.4, Math.min(2, zoom + (op === 'plus' ? 0.1 : -0.1)));
@@ -1676,7 +2140,7 @@
         $('world').style.transform = `translate(${x}px,${y}px) scale(${s})`;
         board.style.backgroundPosition = `${x}px ${y}px`;
         board.style.backgroundSize = `${20 * s}px ${20 * s}px`;
-        $('tabs').querySelector('[data-act="reset"]').textContent = Math.round(s * 100) + '%';
+        if (!sim) $('tabs').querySelector('[data-act="reset"]').textContent = Math.round(s * 100) + '%';
         $('viewport').setAttribute('x', -x / s);
         $('viewport').setAttribute('y', -y / s);
         $('viewport').setAttribute('width', board.clientWidth / s);
@@ -1764,7 +2228,8 @@
         selection = new Set(ids);
         chosen = ids[ids.length - 1];
         redraw();
-        inspector();
+        if (sim) simPanel();
+        else inspector();
       }
       function inspector() {
         const n = xmlNodes[chosen];
@@ -1812,7 +2277,7 @@
         }
         const card = e.target.closest('[data-id]'),
           id = card ? +card.dataset.id : -1;
-        if (e.target.closest('.fold')) return;
+        if (e.target.closest('.fold') || (sim && card)) return;
         const kind = e.target.closest('.out') ? 'link' : card ? 'move' : e.shiftKey ? 'box' : 'pan';
         const multi = e.shiftKey || e.ctrlKey || e.metaKey;
         if (kind === 'move' && !selection.has(id) && !multi) selectNodes([id]);
@@ -1897,10 +2362,12 @@
       });
       board.addEventListener('pointercancel', () => {
         gesture = null;
-        if (editing) editorGraph();
+        if (sim) fit();
+        else if (editing) editorGraph();
       });
       board.addEventListener('click', (e) => {
         if (!editing) return;
+        if (sim) return;
         const fold = e.target.closest('.fold');
         if (!fold) return;
         e.stopPropagation();
@@ -1914,6 +2381,14 @@
       });
       document.addEventListener('keydown', (e) => {
         if (!editing || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.isComposing) return;
+        if (sim) {
+          const op = { F5: 'run', F10: 'step', Escape: 'halt', f: 'fit' }[e.key];
+          if (op) {
+            e.preventDefault();
+            simAction(op);
+          }
+          return;
+        }
         const key = e.key.toLowerCase(),
           mod = e.ctrlKey || e.metaKey;
         const op = mod
@@ -1989,6 +2464,7 @@
             .join('');
         $('tabs').innerHTML =
           '<select id="which" aria-label="行为树"></select>' +
+          btn('simulate', '离线调试', 'primary') +
           btn('undo', '撤销') +
           btn('redo', '重做') +
           btn('copy', '复制') +
@@ -2198,9 +2674,11 @@
       $('view').ondrop = (e) => {
         e.preventDefault();
         const node = e.target.closest('.node');
-        if (editing && dragged && node) change(...dragged, +node.dataset.act.split(':')[1]);
+        if (editing && !sim && dragged && node) change(...dragged, +node.dataset.act.split(':')[1]);
       };
-      function mode(edit) {
+      function mode(edit, starting = false) {
+        if (!starting) endSimulation();
+        document.body.classList.toggle('sim', !!sim);
         stop();
         gesture = null;
         editing = edit;
@@ -2222,7 +2700,7 @@
       let resizeTimer;
       window.onresize = () => {
         clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => (editing ? editorGraph() : render()), 100);
+        resizeTimer = setTimeout(() => (sim ? fit() : editing ? editorGraph() : render()), 100);
       };
       const embedded = $('recording').textContent.trim();
       if (embedded.startsWith('{')) load(JSON.parse(embedded));
