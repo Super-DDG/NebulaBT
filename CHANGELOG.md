@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.16.3-rc.1] - Unreleased
+
+- Separate Studio into a portable workstation directory. Add a telemetry-only Linux build and independent browser sessions for SSH-forwarded devices.
+
 ## [1.16.2-rc.1] - Unreleased
 
 - Add opt-in Linux Engine::enableStudio() with an embedded read-only UI, shared live samples and automatic shutdown. Rebuild C++ consumers after the Engine layout change.

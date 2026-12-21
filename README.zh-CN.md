@@ -71,6 +71,8 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 
 ## NebulaBT Studio
 
+推荐将 [studio/](studio/) 单独复制到开发电脑，运行 `python3 studio/start.py`。支持离线编辑、本机连接和 SSH 隧道多设备监控。
+
 Linux 应用在主线程创建引擎后开启只读监控，之后照常启动业务程序即可。
 
 ```cpp

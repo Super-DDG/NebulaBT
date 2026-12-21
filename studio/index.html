@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>NebulaBT Studio · 设备连接</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1017;color:#e8eef6;font:15px/1.7 system-ui,sans-serif}
+main{max-width:720px;margin:8vh auto;padding:24px}
+b,small{color:#5ce2bf}small{letter-spacing:2px}
+h1{font-size:32px;margin:32px 0 4px}
+p,label{color:#a8b5c8}
+section{background:#131922;border:1px solid #283444;border-radius:16px;padding:26px;margin:24px 0}
+input,button,a{font:inherit;border-radius:8px;padding:10px 14px}
+input{display:block;width:100%;margin:6px 0 18px;background:#0c1017;color:white;border:1px solid #415067}
+button{cursor:pointer;background:#5ce2bf;border:none;color:#092a25;font-weight:bold}
+a{color:#5ce2bf;text-decoration:none}
+#message{color:#ffbd79}code{overflow-wrap:anywhere}
+</style>
+<main>
+<small>NEBULABT <b> / STUDIO</b></small>
+<h1>连接运行中的设备</h1>
+<p>每台设备在独立标签页打开。关闭监控页面不会停止任务。</p>
+<section>
+<label>引擎会话链接
+<input id="url" type="password" autocomplete="off" placeholder="粘贴 engine.enableStudio() 返回的完整链接"></label>
+<label>本机转发端口（可选）
+<input id="port" type="number" min="1" max="65535" placeholder="默认使用链接中的端口"></label>
+<button id="connect">打开实时监控 ↗</button>
+<a href="offline" target="_blank" rel="noopener">离线编辑与回放 ↗</a>
+<div id="message" role="alert"></div>
+</section>
+<details><summary>如何连接远程设备？</summary>
+<p>在工作站建立 SSH 隧道。将 user@device 替换为设备账号和地址。</p>
+<code>ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 user@device</code>
+<p>粘贴设备打印的原始链接，转发端口填 18765。连接第二台设备时请使用不同的本机端口。</p>
+</details>
+</main>
+<script>
+const input = document.querySelector('#url');
+const port = document.querySelector('#port');
+document.querySelector('#connect').onclick = () => {
+  const parts = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/([a-f0-9]{48})\/$/.exec(input.value.trim());
+  const message = document.querySelector('#message');
+  if (!parts || +parts[1] > 65535 || !port.checkValidity()) {
+    message.textContent = '请检查会话链接和端口。远程设备请先建立 SSH 隧道。';
+    return;
+  }
+  const local = Number(port.value || parts[1]);
+  window.open(local + '/' + parts[1] + '/' + parts[2] + '/', '_blank', 'noopener');
+  input.value = '';
+  message.textContent = '';
+};
+</script>
+</html>

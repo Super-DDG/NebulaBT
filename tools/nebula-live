@@ -154,7 +154,10 @@ def main():
         "--demo", action="store_true", help="start a local NebulaBT example"
     )
     args = parser.parse_args()
-    page = (HERE / "studio.html").read_text(encoding="utf-8")
+    ui = HERE / "studio.html"
+    if not ui.exists():
+        ui = HERE.parent / "studio" / "studio.html"
+    page = ui.read_text(encoding="utf-8")
     with Bridge(("127.0.0.1", args.port), Handler) as server:
         server.authority = f"127.0.0.1:{server.server_port}"
         server.root = "/" + secrets.token_urlsafe(24) + "/"

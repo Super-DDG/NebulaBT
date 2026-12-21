@@ -2,8 +2,8 @@
 
 #define NEBULABT_VERSION_MAJOR 1
 #define NEBULABT_VERSION_MINOR 16
-#define NEBULABT_VERSION_PATCH 2
-#define NEBULABT_VERSION_STRING "1.16.2-rc.1"
+#define NEBULABT_VERSION_PATCH 3
+#define NEBULABT_VERSION_STRING "1.16.3-rc.1"
 
 namespace nebulabt {
 inline constexpr const char* kVersion = NEBULABT_VERSION_STRING;

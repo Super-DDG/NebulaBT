@@ -2,7 +2,9 @@
 #include <stdexcept>
 #ifdef NEBULABT_EMBED_STUDIO
 #include "nebulabt/core/studio.hpp"
+#ifdef NEBULABT_STUDIO_UI
 #include "studio_template.hpp"
+#endif
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -108,9 +110,11 @@ struct Engine::StudioServer {
     port = ntohs(addr.sin_port);
     authority = "127.0.0.1:" + std::to_string(port);
     url = "http://" + authority + path;
+#ifdef NEBULABT_STUDIO_UI
     page = studioHtml;
     page.replace(page.find("<body>"), 6, "<body data-live=\"1\">");
     page.insert(page.find("default-src 'none';"), "connect-src 'self'; ");
+#endif
     worker = std::thread([this, &engine] {
       try {
         run(engine);
@@ -160,7 +164,7 @@ struct Engine::StudioServer {
         valid = false;
       pos = next + 2;
     }
-    if (!valid || !host) {
+    if (!valid || !host || (!events && page.empty())) {
       client.enqueue("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return true;
     }

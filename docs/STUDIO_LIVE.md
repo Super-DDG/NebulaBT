@@ -1,5 +1,7 @@
 # Live Studio
 
+The [standalone workstation](../studio/README.md) starts independently with `python3 studio/start.py`. Disable NEBULABT_EMBED_STUDIO_UI to omit the runtime page while keeping the SSE endpoint.
+
 ## Embedded Linux server
 
 Include `<nebulabt/core/engine.hpp>` and `<iostream>`. Start monitoring from the host thread.

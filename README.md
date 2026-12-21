@@ -12,6 +12,8 @@ deduplicate requests or reconcile outcomes.
 
 ## Try Studio
 
+Copy [studio/](studio/) to your workstation and run `python3 studio/start.py`. Connect to one or more engines through local ports or SSH forwards.
+
 On Linux, call `std::cout << engine.enableStudio() << std::endl;` in your application.
 Open the printed private URL to view all active tasks at the default loopback port 8765.
 Run `./build/dev/studio_host` for a standalone example. No Python or CLI flags required.
