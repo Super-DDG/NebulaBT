@@ -52,6 +52,7 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
       if (!ids.insert(task.spec.task_id).second)
         return "duplicate task_id: " + task.spec.task_id;
       results.push_back({task.name, C::Pending, {}, {}});
+      results.back().depends_on = task.depends_on;
     }
     std::vector<Index> degrees;
     for (Index i = 0; i < count; ++i) {

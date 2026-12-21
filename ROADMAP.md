@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.15.0-rc.1. CMake uses the numeric version 1.15.0.
+The current candidate is 1.16.0-rc.1. CMake uses the numeric version 1.16.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -59,3 +59,9 @@ Kill a process after durable intent, after an external effect and after the
 completion record. Verify no automatic replay of uncertain work. Kill with
 two outstanding intents and require both decisions before dispatch. Exercise
 write failures, lock contention, cancellation, plan drift and torn snapshots.
+
+## M08 regression covered by tests/test_studio.cpp and tests/studio_browser.py
+
+Follow Inspect through a camera reservation to Pick, then through the arm
+lease to Calibrate and its signal. Jump from the Dispatch timeout to the
+preceding acknowledgement wait. Export an edited XML tree and validate it.

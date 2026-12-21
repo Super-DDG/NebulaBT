@@ -69,6 +69,11 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 完整使用文档(节点/树/schema/恢复/树包/测试/线程模型/Agent):
 [docs/USAGE.md](docs/USAGE.md)。
 
+## NebulaBT Studio
+
+执行 `nebula studio demo.html`，用浏览器打开生成的文件。示例直接定位到一条跨任务等待链。
+[使用指南](docs/USAGE.md#m08-studio)包含离线回放、录制和行为树编辑。
+
 ## 任务组恢复
 
 [恢复指南](docs/USAGE.md#m07-group-recovery)介绍执行意图、故障恢复和结果未知时的对账。
@@ -118,7 +123,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 21 项 CTest，涵盖单测、并发压测、
+默认配置注册 22 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

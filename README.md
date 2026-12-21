@@ -10,6 +10,12 @@ deduplicate requests or reconcile outcomes.
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [中文](README.zh-CN.md)
 
+## Try Studio
+
+Run `nebula studio demo.html` and open the file locally. [Studio](docs/STUDIO.md)
+shows task dependencies, resource reservations, owners and event waits in one view.
+The offline editor and replay UI require no separate server or ZeroMQ.
+
 ## Start with a scenario
 
 - [Robot delivery](examples/robot_delivery) waits for a stopped base before handing control to recharge.
@@ -246,7 +252,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 21 CTest cases for unit tests, concurrency
+The default configuration registers 22 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

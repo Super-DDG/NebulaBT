@@ -95,3 +95,8 @@ if(UNIX)
   add_test(NAME nebulabt_group_recovery COMMAND nebulabt_group_recovery)
   set_tests_properties(nebulabt_group_recovery PROPERTIES TIMEOUT 60)
 endif()
+
+add_executable(nebulabt_studio test_studio.cpp)
+target_link_libraries(nebulabt_studio PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_studio COMMAND nebulabt_studio)
+set_tests_properties(nebulabt_studio PROPERTIES TIMEOUT 45)

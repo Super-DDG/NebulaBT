@@ -216,6 +216,7 @@ public:
 
 private:
   friend struct detail::GroupRun;
+  friend class StudioRecorder;
   TaskGroupHandle submitGroupImpl(TaskGroup group, const GroupRecovery* recovery);
   static TaskHandle submitTree(const std::shared_ptr<detail::EngineCore>& core_,
                         std::shared_ptr<BT::Tree> tree, TaskSpec spec,

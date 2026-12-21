@@ -1,0 +1,162 @@
+#include "nebulabt/core/studio.hpp"
+#include "engine_core.hpp"
+#include "nebulabt/version.hpp"
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+
+namespace nebulabt {
+namespace {
+using Json = nlohmann::json;
+const char* statusName(ChildStatus status) {
+  switch (status) {
+  case ChildStatus::Pending:
+    return "PENDING";
+  case ChildStatus::Active:
+    return "ACTIVE";
+  case ChildStatus::Succeeded:
+    return "SUCCEEDED";
+  case ChildStatus::Failed:
+    return "FAILED";
+  case ChildStatus::Canceled:
+    return "CANCELED";
+  case ChildStatus::Skipped:
+    return "SKIPPED";
+  case ChildStatus::Rejected:
+    return "REJECTED";
+  }
+  return "UNKNOWN";
+}
+Json inspect(const TaskHandle& handle, bool trees) {
+  Json task = trees ? handle.explain(false) : handle.snapshot();
+  task.erase("reason");
+  task.erase("failures");
+  auto& errors = task["errors"] = Json::array();
+  for (const auto& e : handle.failures())
+    errors.push_back({{"node", e.node}, {"code", e.code}, {"attempt", e.attempt}});
+  // Never copy arbitrary journal payloads, operation inputs or blackboard values.
+  const auto journal = handle.journal();
+  auto& log = task["log"] = Json::array();
+  auto begin = journal.size() > 64 ? journal.size() - 64 : 0;
+  task["log_omitted"] = begin;
+  for (size_t i = begin; i < journal.size(); ++i) {
+    const auto& e = journal[i];
+    Json row = {{"event", e.event}, {"ms", e.elapsed_ms}, {"seq", e.sequence}};
+    for (const auto* k : {"path", "node", "from", "to", "topic", "correlation_id", "code"})
+      if (e.data.contains(k) && e.data.at(k).is_string())
+        row[k] = e.data.at(k);
+    log.push_back(std::move(row));
+  }
+  return task;
+}
+} // namespace
+StudioRecorder::StudioRecorder(std::size_t capacity) : capacity_(capacity) {
+  if (!capacity)
+    throw std::invalid_argument("Studio requires at least one frame");
+}
+
+void StudioRecorder::capture(const Engine& engine,
+                             const std::map<std::string, TaskGroupHandle>& groups,
+                             const std::vector<TaskHandle>& retained, bool trees) {
+  auto core = engine.core_;
+  auto now = core->clock->nowMs();
+  Json tasks = Json::array();
+  std::map<std::string, TaskHandle> handles;
+  auto remember = [&](const TaskHandle& task) {
+    if (task.core_ != core)
+      throw std::invalid_argument("task belongs to another engine");
+    auto [it, inserted] = handles.emplace(task.taskId(), task);
+    if (!inserted && it->second.ctx_ != task.ctx_)
+      throw std::invalid_argument("ambiguous task ID in Studio frame");
+  };
+  for (const auto& h : retained)
+    if (h)
+      remember(h);
+  for (const auto& h : engine.activeTasks())
+    remember(h);
+  Json workflows = Json::array();
+  for (const auto& [name, group] : groups) {
+    if (!group || name.empty())
+      throw std::invalid_argument("invalid Studio group");
+    Json children = Json::array();
+    for (const auto& child : group.results()) {
+      if (child.task)
+        remember(child.task);
+      children.push_back({{"name", child.name},
+                          {"task_id", child.task.taskId()},
+                          {"state", statusName(child.status)},
+                          {"depends_on", child.depends_on},
+                          {"attempt", child.attempt},
+                          {"restored", child.restored}});
+    }
+    workflows.push_back({{"name", name},
+                         {"state", toString(group.state())},
+                         {"storage_error", !group.persistenceError().empty()},
+                         {"children", std::move(children)}});
+  }
+  for (const auto& item : handles)
+    tasks.push_back(inspect(item.second, trees));
+  Json messages = Json::array();
+  {
+    std::lock_guard<std::mutex> lock(core->mu);
+    const auto& records = core->history;
+    for (size_t i = records.size() > 128 ? records.size() - 128 : 0; i < records.size(); ++i) {
+      const auto& e = records[i];
+      messages.push_back({{"seq", e.sequence},
+                          {"ms", e.timestamp_ms},
+                          {"topic", e.topic},
+                          {"kind", e.kind == EventKind::Command ? "COMMAND"
+                                   : e.kind == EventKind::Ack   ? "ACK"
+                                                                : "EVENT"},
+                          {"id", e.correlation_id}});
+    }
+  }
+  auto s = engine.schedulerStats();
+  Json metrics = {{"max_queue_delay_ms", s.max_queue_delay_ms},
+                  {"max_timer_lateness_ms", s.max_timer_lateness_ms},
+                  {"max_action_start_ms", s.max_action_start_ms},
+                  {"slow_starts", s.slow_starts},
+                  {"current_job_ms", s.current_job_ms}};
+  frames_.push_back({{"ms", now},
+                     {"tasks", std::move(tasks)},
+                     {"groups", std::move(workflows)},
+                     {"leases", engine.resourceSnapshot()},
+                     {"metrics", std::move(metrics)},
+                     {"events", std::move(messages)},
+                     {"event_stats", engine.eventStats()}});
+  if (frames_.size() > capacity_) {
+    frames_.pop_front();
+    ++dropped_;
+  }
+}
+nlohmann::json StudioRecorder::report() const {
+  return {{"format", "nebulabt.studio/1"},
+          {"version", kVersion},
+          {"dropped", dropped_},
+          {"frames", frames_}};
+}
+void StudioRecorder::write(const std::string& path) const {
+  if (path.empty() || frames_.empty())
+    throw std::invalid_argument("missing path or Studio frame");
+  // Reserve a private staging directory beside the destination. Never truncate
+  // another writer's staging file, including after an interrupted export.
+  auto dir = std::filesystem::path(path + ".partial");
+  if (!std::filesystem::create_directory(dir))
+    throw std::runtime_error("Studio staging directory already exists");
+  auto temp = dir / "report.json";
+  try {
+    std::ofstream out;
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out.open(temp, std::ios::binary | std::ios::trunc);
+    out << report().dump();
+    out.close();
+    std::filesystem::rename(temp, path);
+  } catch (...) {
+    std::error_code ec;
+    std::filesystem::remove(temp, ec);
+    std::filesystem::remove(dir, ec);
+    throw;
+  }
+  std::filesystem::remove(dir);
+}
+} // namespace nebulabt

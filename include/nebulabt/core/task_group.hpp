@@ -33,6 +33,7 @@ struct ChildResult {
   std::string reason;
   uint64_t attempt = 0;
   bool restored = false;
+  std::vector<std::string> depends_on;
 };
 
 class TaskGroupHandle {

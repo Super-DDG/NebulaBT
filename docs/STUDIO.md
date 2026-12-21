@@ -1,0 +1,81 @@
+# NebulaBT Studio
+
+Build with NEBULABT_BUILD_TOOLS enabled (default). Generate a self-contained
+interactive example using the actual engine and a virtual clock.
+
+```sh
+cmake --preset dev
+cmake --build --preset dev -j4
+./build/dev/tools/nebula studio demo.html
+```
+
+Open demo.html in a browser. The interface is currently in Chinese. The example
+intentionally ends with a Dispatch timeout. It does not contact any device.
+
+1. At 420 ms, Inspect waits for a camera reservation by Pick. Pick needs the
+   arm owned by Calibrate. Select Calibrate and inspect its arm.ready signal.
+2. Select 资源 to see owners and queue order. Amber dashed edges point toward
+   blockers. Solid lines show workflow dependencies.
+3. Click 跳到失败 and then 回看这一帧 to see Dispatch awaiting an acknowledgement.
+   Compare the pack and dispatch correlation IDs in 事件. A missing reply in
+   the visible window alone does not prove a command failed.
+4. Use the arrow keys or timeline to step. Space toggles playback when focus
+   is outside a control. The timeline shows sampled states, not exact spans.
+   Playback clamps very long gaps. 指标 exports scheduler wall-clock metrics.
+5. 行为树编辑 opens a separate XML workspace. Import a file, select a parent,
+   drag or click a node type, edit attributes and export. Changes are local
+   and unsaved until export. The visual view covers one BehaviorTree at a time.
+   Keep a copy of the original XML. Run nebula validate on the exported tree
+   and validate custom actions in your host application.
+
+## Capture a running host
+
+```cpp
+#include <nebulabt/core/engine.hpp>
+#include <nebulabt/core/studio.hpp>
+
+int main() {
+  nebulabt::Engine engine;
+  nebulabt::StudioRecorder recorder(120);
+  auto task = engine.submitFromText(R"(<root BTCPP_format="4"><BehaviorTree ID="Main">
+    <WaitForSignal key="go"/></BehaviorTree></root>)");
+  if (!task) return 1;
+  recorder.capture(engine, {}, {task}, true);
+  engine.publishSignal("go", true);
+  task.wait();
+  recorder.capture(engine, {}, {task}, true);
+  recorder.write("run.json");
+}
+```
+
+Use `nebula studio report.html run.json` or 打开记录 in an existing report.
+For a group, pass a map such as `{{"delivery", groupHandle}}` as the second
+argument. Pass retained TaskHandles for finished standalone tasks. Use unique
+task IDs for the recording. For an external loop, capture after poll with
+trees=false. With trees=true, call only on a separate host thread. Each active
+task can wait up to two seconds for explain(). Node running_ms accumulates
+completed intervals in wall-clock time. Frame timestamps use the engine clock.
+
+To follow a file, periodically capture and write from a single host thread.
+In Chromium browsers supporting showOpenFilePicker, click 跟踪文件 and grant
+read access to that JSON file. Studio checks for changes once per second.
+Other browsers can reopen the JSON. Use a private writable directory. The
+writer stages beside the destination in a .partial directory. After a crash,
+inspect that directory before removing it. This export is diagnostic data,
+not durable recovery storage.
+
+## Recording boundary
+
+- One recorder per engine, serialized access. Default retention is 120 frames.
+  Each frame includes at most 64 recent journal rows per task and 128 event
+  headers. The recorder copies the current task journal during sampling.
+  Bound journal size and sample frequency for resource-constrained targets.
+- Group dependency names remain available after join. Restored outcomes
+  lack a live task handle. No missing task history is reconstructed.
+- The JSON format is nebulabt.studio/1. Blackboards, input values and event
+  payloads are omitted. Treat identifiers and topic names as potentially private.
+- No remote execution, interactive breakpoints or hardware fault injection.
+  The optional Groot2 adapter remains available.
+- Browser test command after installing Playwright and Chromium:
+  `python3 tests/studio_browser.py build/dev/tools/nebula`. Set STUDIO_CHROMIUM
+  to an existing Chrome executable to use it instead of a Playwright download.

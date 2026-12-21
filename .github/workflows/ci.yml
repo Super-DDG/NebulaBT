@@ -36,6 +36,12 @@ jobs:
       - name: Test
         run: cd build && ctest --output-on-failure
 
+      - name: Studio browser smoke test
+        if: matrix.compiler == 'gcc-12'
+        run: |
+          python3 -m pip install playwright==1.55.0
+          STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_browser.py build/tools/nebula
+
       - name: Test installed package
         run: |
           cmake --install build --prefix "${{ runner.temp }}/nebulabt"
@@ -175,6 +181,6 @@ jobs:
         shell: bash
         run: |
           cmake --preset dev
-          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,resource_queue,resource_policy,events,task_group,group_store,group_persistence}.cpp tests/test_{lifecycle,executor,resource_policy,events,task_group,group_recovery}.cpp)
+          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp tools/studio.cpp tests/test_{lifecycle,executor,resource_policy,events,task_group,group_recovery,studio}.cpp)
           clang-format-18 --dry-run --Werror "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"

@@ -190,6 +190,12 @@ int main() {
 
 #endif
 
+  {
+    auto html = tmp + "/studio.html";
+    CHECK(run("studio " + html).first == 0);
+    CHECK(fs::file_size(html) > 10000);
+    CHECK(run("studio " + html + " " + goodXml).first != 0);
+  }
   std::cout << "ALL CLI SMOKE TESTS PASSED\n";
   fs::remove_all(tmp);
   return 0;

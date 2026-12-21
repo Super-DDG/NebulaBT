@@ -1,5 +1,6 @@
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/version.hpp>
+#include <nebulabt/core/studio.hpp>
 
 #include <iostream>
 #include <string_view>
@@ -37,5 +38,8 @@ int main() {
   if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
   nebulabt::GroupRecovery recovery{nebulabt::fileGroupStore(""), "installed"};
   if (engine.submitGroup({{{"bad-path", xml}}}, recovery)) return 6;
+  nebulabt::StudioRecorder studio;
+  studio.capture(engine, {{"example", group}});
+  if (studio.report().at("frames").size() != 1) return 7;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

@@ -73,3 +73,9 @@ passes through the same admission and cleanup path as an individual tree.
 boundary. GroupPersistence validates workflow identity and tracks attempts.
 GroupSession owns exclusive storage access. GroupRun persists each outcome
 before a dependent can start. Single-tree journals retain their existing API.
+
+## Studio
+
+[ADR-010](docs/adr/ADR-010-studio.md) describes the sampling boundary.
+The runtime exposes versioned JSON. Only the CLI embeds the HTML application.
+The browser has no engine control channel.

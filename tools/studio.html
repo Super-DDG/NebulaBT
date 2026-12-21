@@ -1,0 +1,1491 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>NebulaBT Studio · 工作流诊断</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --bg: #0c1017;
+        --panel: #131922;
+        --line: #29313e;
+        --dim: #9baabd;
+        --fg: #e3eaf4;
+        --mint: #5ce2bf;
+        --blue: #76baff;
+        --amber: #ffc364;
+        --red: #ff8291;
+        --mono: ui-monospace, Consolas, monospace;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          13px/1.55 system-ui,
+          'Noto Sans CJK SC',
+          sans-serif;
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        color: inherit;
+        background: #1d2633;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 7px 11px;
+        min-width: 0;
+      }
+      button,
+      select,
+      input[type='range'] {
+        cursor: pointer;
+      }
+      button:hover,
+      button:focus-visible {
+        border-color: var(--mint);
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button {
+        white-space: nowrap;
+      }
+      button.on,
+      .primary {
+        background: var(--mint);
+        border-color: var(--mint);
+        color: #0b201e;
+        font-weight: 650;
+      }
+      header,
+      .row,
+      .bar,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      header {
+        min-height: 62px;
+        padding: 10px 20px;
+        background: #111720;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      .logo {
+        font-size: 18px;
+        letter-spacing: -0.55px;
+        font-weight: 720;
+        margin-right: 16px;
+      }
+      .logo b {
+        font-weight: 400;
+        color: var(--mint);
+      }
+      .sp {
+        flex: 1;
+      }
+      small,
+      .muted {
+        color: var(--dim);
+        font-size: 12px;
+      }
+      nav {
+        gap: 4px;
+      }
+      nav button,
+      .plain {
+        border-color: transparent;
+        background: transparent;
+        color: var(--dim);
+      }
+      nav button.on {
+        background: #1c3436;
+        color: var(--mint);
+        border-color: transparent;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 216px minmax(0, 1fr) 292px;
+        height: clamp(510px, calc(100vh - 310px), 940px);
+      }
+      aside,
+      section,
+      article {
+        min-width: 0;
+        overflow: auto;
+      }
+      aside,
+      article {
+        background: var(--panel);
+        padding: 17px 15px;
+      }
+      aside {
+        border-right: 1px solid var(--line);
+      }
+      article {
+        border-left: 1px solid var(--line);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 20px;
+        overflow-wrap: anywhere;
+      }
+      h2 {
+        font-size: 14px;
+      }
+      h3 {
+        font-size: 11px;
+        color: var(--dim);
+        letter-spacing: 1px;
+        margin: 16px 0 9px;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
+      input[type='search'] {
+        width: 100%;
+        margin: 13px 0 10px;
+        background: #0e141d;
+      }
+      .item {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 9px;
+        background: transparent;
+        border: 1px solid transparent;
+        padding: 10px 8px;
+        margin: 3px 0;
+        text-align: left;
+      }
+      .item.active {
+        border-color: #355f60;
+        background: #183034;
+      }
+      .item strong,
+      .cut {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: currentColor;
+        display: inline-block;
+        flex: none;
+      }
+      .badge {
+        font: 11px var(--mono);
+        color: var(--tone);
+        padding: 4px 6px;
+        border-radius: 5px;
+        background: color-mix(in srgb, var(--tone) 10%, transparent);
+      }
+      section {
+        display: flex;
+        flex-direction: column;
+      }
+      .bar {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        background: #111720;
+        flex-wrap: wrap;
+      }
+      .bar button {
+        padding: 5px 9px;
+      }
+      #view {
+        flex: 1;
+        position: relative;
+        overflow: auto;
+        background: radial-gradient(#25303d 0.8px, transparent 1px) 0 0/18px 18px;
+      }
+      #view.list {
+        background: var(--bg);
+        padding: 20px;
+      }
+      .legend {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+        padding: 9px 15px;
+        background: #111720;
+        border-top: 1px solid var(--line);
+        font-size: 11px;
+        color: var(--dim);
+      }
+      .canvas {
+        position: relative;
+        margin: auto;
+        transform-origin: top left;
+      }
+      .canvas svg {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .node {
+        position: absolute;
+        text-align: left;
+        background: #18212d;
+        border: 1px solid #354153;
+        box-shadow: 0 5px 14px #0004;
+        padding: 9px 12px;
+        border-radius: 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .node.active {
+        border-color: var(--mint);
+        box-shadow:
+          0 0 0 3px #5ce2bf23,
+          0 5px 18px #0006;
+        background: #1b3036;
+      }
+      .node strong {
+        font-size: 14px;
+        max-width: 100%;
+      }
+      .node small {
+        font: 11px var(--mono);
+        color: var(--tone);
+        max-width: 100%;
+      }
+      .node .row {
+        width: 100%;
+        margin-bottom: 4px;
+      }
+      .card,
+      .chain {
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 12px;
+        background: #10161f;
+        margin: 9px 0;
+        overflow-wrap: anywhere;
+      }
+      .chain {
+        border-color: #51412d;
+        background: #251f19;
+      }
+      .chain small {
+        color: var(--amber);
+      }
+      .link {
+        border: 0;
+        background: none;
+        color: var(--blue);
+        padding: 1px 2px;
+        font-weight: 600;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .kv {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 6px 0;
+        overflow-wrap: anywhere;
+      }
+      .kv span:first-child {
+        color: var(--dim);
+        flex: none;
+      }
+      code,
+      .mono,
+      time {
+        font: 12px/1.55 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      .event {
+        padding: 9px 0;
+        border-bottom: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      .event time {
+        color: var(--dim);
+        margin-right: 9px;
+      }
+      footer {
+        border-top: 1px solid #374253;
+        background: #111720;
+        padding: 12px 20px 16px;
+      }
+      #seek {
+        accent-color: var(--mint);
+        flex: 1;
+        padding: 0;
+      }
+      #lanes {
+        max-height: 160px;
+        overflow: auto;
+        margin-top: 8px;
+      }
+      .lane {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 20px;
+      }
+      .lane > button {
+        opacity: 1;
+        color: var(--dim);
+        width: 136px;
+        text-align: left;
+        font: 11px var(--mono);
+        padding: 1px 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .track {
+        height: 12px;
+        position: relative;
+        background: #1e2835;
+        border-radius: 3px;
+        flex: 1;
+      }
+      .track button {
+        height: 100%;
+        position: absolute;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        opacity: 0.72;
+      }
+      .track button:hover {
+        opacity: 1;
+      }
+      .cursor {
+        position: absolute;
+        top: -4px;
+        height: 20px;
+        border-left: 2px solid white;
+        pointer-events: none;
+      }
+      #notice {
+        position: fixed;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 5;
+        max-width: 90%;
+        background: #24394b;
+        color: white;
+        border: 1px solid #587999;
+        border-radius: 9px;
+        padding: 12px 20px;
+        overflow-wrap: anywhere;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      .wrap {
+        flex-wrap: wrap;
+      }
+      textarea {
+        font: 12px/1.7 var(--mono);
+        width: 100%;
+        min-height: 240px;
+        margin: 10px 0;
+        background: #0c121a;
+        resize: vertical;
+        white-space: pre;
+      }
+      body.edit main {
+        height: calc(100vh - 64px);
+        grid-template-columns: 195px minmax(0, 1fr) minmax(340px, 30vw);
+      }
+      body.edit footer {
+        display: none;
+      }
+      @media (max-width: 1080px) {
+        main {
+          grid-template-columns: 175px minmax(0, 1fr) 249px;
+        }
+        header {
+          padding: 10px;
+        }
+        .logo {
+          margin-right: 0;
+        }
+        aside,
+        article {
+          padding: 12px;
+        }
+      }
+      @media (max-width: 800px) {
+        main,
+        body.edit main {
+          display: flex;
+          flex-direction: column;
+          height: auto;
+        }
+        aside {
+          max-height: 190px;
+        }
+        section {
+          height: 560px;
+          flex: none;
+        }
+        article {
+          max-height: 560px;
+        }
+        .row {
+          flex-wrap: wrap;
+        }
+        header .sp {
+          display: none;
+        }
+        footer {
+          padding: 10px;
+        }
+        #seek {
+          flex-basis: 100%;
+        }
+        .lane > button {
+          width: 87px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="row logo">
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#5ce2bf" stroke-width="2">
+          <ellipse cx="16" cy="16" rx="15" ry="6" transform="rotate(-40 16 16)" />
+          <ellipse cx="16" cy="16" rx="15" ry="6" transform="rotate(40 16 16)" />
+          <circle cx="16" cy="16" r="3" fill="#5ce2bf" /></svg
+        >NebulaBT <b>Studio</b>
+      </div>
+      <nav>
+        <button id="monitor" class="on">运行诊断</button><button id="editor">行为树编辑</button>
+      </nav>
+      <div class="sp"></div>
+      <small id="source"></small><button id="open">打开记录</button
+      ><input type="file" accept=".json,application/json" id="file" hidden />
+      <button id="watch">跟踪文件</button><button class="primary" id="export">导出 JSON</button>
+    </header>
+    <main>
+      <aside id="left"></aside>
+      <section>
+        <div id="tabs" class="bar"></div>
+        <div id="view"></div>
+        <div id="legend" class="legend"></div>
+      </section>
+      <article id="details"></article>
+    </main>
+    <footer>
+      <div class="row">
+        <h2>执行时间线</h2>
+        <button id="prev" title="上一帧 ←">‹</button><button id="play" title="空格播放">▶</button
+        ><button id="next" title="下一帧 →">›</button>
+        <select id="speed" aria-label="播放速度">
+          <option>0.5×</option>
+          <option selected>1×</option>
+          <option>2×</option>
+          <option>4×</option>
+        </select>
+        <code id="stamp"></code
+        ><input type="range" id="seek" min="0" value="0" aria-label="时间线" /><small id="count"></small
+        ><button id="failure">跳到失败</button>
+      </div>
+      <div id="lanes"></div>
+    </footer>
+    <div id="notice" hidden role="status"></div>
+    <script type="application/json" id="recording">
+      __NEBULA_REPORT__
+    </script>
+    <script>
+      'use strict';
+
+      const $ = (id) => document.getElementById(id),
+        esc = (s) =>
+          String(s ?? '').replace(
+            /[&<>"']/g,
+            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+          );
+      const tones = new Map(
+        Object.entries({
+          SUCCEEDED: '#5ce2bf',
+          SUCCESS: '#5ce2bf',
+          RUNNING: '#76baff',
+          QUEUED: '#ffc364',
+          FAILED: '#ff8291',
+          FAILURE: '#ff8291',
+          CANCELED: '#e69dda',
+          PAUSED: '#bf9afb',
+        }),
+      );
+      const color = (s) => tones.get(s) || '#95a2b6',
+        dot = (s) => `<i class="dot" style="color:${color(s)}"></i>`,
+        badge = (s) => `<span class="badge" style="--tone:${color(s)}">${esc(s)}</span>`;
+      const kv = (a, b) => `<div class="kv"><span>${esc(a)}</span><code>${esc(b)}</code></div>`;
+      const fmt = (x) => `${Math.round(x || 0)} ms`,
+        btn = (a, b, cls = '') => `<button class="${cls}" data-act="${esc(a)}">${esc(b)}</button>`;
+      let data,
+        frames,
+        index = 0,
+        frame,
+        rows,
+        selected = '',
+        tab = 0,
+        zoom = 1,
+        query = '',
+        playing,
+        watching,
+        editing = false,
+        toastTimer,
+        treeNodes = [],
+        treeFocus = 0;
+      function notice(msg) {
+        $('notice').hidden = false;
+        $('notice').textContent = msg;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => ($('notice').hidden = true), 4000);
+      }
+      function save(name, content) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([content], { type: 'application/octet-stream' }));
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+      function normalize(f) {
+        const active = new Map(f.tasks.map((t) => [t.task_id, t])),
+          out = [];
+        for (const g of f.groups) {
+          const keys = new Map(
+            g.children.map((c) => [
+              c.name,
+              c.task_id ? 't' + c.task_id : JSON.stringify([g.name, c.name]),
+            ]),
+          );
+          for (const c of g.children) {
+            const t = active.get(c.task_id);
+            out.push({
+              ...c,
+              ...t,
+              key: keys.get(c.name),
+              group: g.name,
+              parents: c.depends_on.map((p) => keys.get(p)),
+              storage: g.storage_error,
+            });
+            if (t) active.delete(c.task_id);
+          }
+        }
+        for (const t of active.values())
+          out.push({ ...t, key: 't' + t.task_id, name: t.task_id, parents: [] });
+        return out;
+      }
+      function load(d, live = false) {
+        if (d?.format !== 'nebulabt.studio/1' || !Array.isArray(d.frames) || !d.frames.length)
+          throw Error('请选择 NebulaBT Studio JSON 记录');
+        let last = -1;
+        const next = d.frames.map((f) => {
+          if (
+            !Number.isFinite(f.ms) ||
+            f.ms < last ||
+            !Array.isArray(f.tasks) ||
+            !Array.isArray(f.groups) ||
+            !Array.isArray(f.events) ||
+            !f.leases?.resources ||
+            !f.metrics ||
+            !f.event_stats
+          )
+            throw Error('帧数据不完整或时间倒序');
+          last = f.ms;
+          const list = normalize(f);
+          for (const r of list)
+            if (
+              typeof r.name !== 'string' ||
+              typeof r.state !== 'string' ||
+              !['waiting_for', 'waiting_events', 'waiting_signals', 'log', 'errors'].every(
+                (k) => r[k] == null || Array.isArray(r[k]),
+              )
+            )
+              throw Error('任务记录格式错误');
+          return { ...f, list };
+        });
+        data = d;
+        frames = next;
+        index = live || !d.demo ? frames.length - 1 : Math.min(2, frames.length - 1);
+        if (!live) {
+          selected = '';
+          tab = 0;
+          query = '';
+          zoom = 1;
+        }
+        $('source').textContent =
+          (live ? '● 跟踪中' : d.demo ? '示例 · 虚拟时钟' : '本地记录') + ' / ' + (d.version || '');
+        if (!editing) render();
+      }
+      function link(id) {
+        const r = rows.findIndex((x) => x.task_id === id && id);
+        return r < 0 ? esc(id || '无持有者') : btn('task:' + r, id, 'link');
+      }
+      function blockers(t) {
+        const todo = [t],
+          seen = new Set(),
+          lines = [];
+        while (todo.length) {
+          const cur = todo.shift();
+          if (seen.has(cur.key)) continue;
+          seen.add(cur.key);
+          for (const w of cur.waiting_for || []) {
+            const next = rows.find((x) => x.task_id === w.blocked_by && w.blocked_by);
+            const label =
+              w.reason === 'RESOURCE_RESERVED'
+                ? '预留'
+                : w.reason === 'RESOURCE_HELD'
+                  ? '占用'
+                  : w.reason;
+            lines.push(
+              `<div class="chain">${link(cur.task_id)} 等待 <b>${esc(w.resource || w.reason)}</b><br><small>${esc(label)}</small> ${link(w.blocked_by)}</div>`,
+            );
+            if (next && !seen.has(next.key)) todo.push(next);
+          }
+          for (const k of [...(cur.waiting_signals || []), ...(cur.waiting_events || [])])
+            lines.push(
+              `<div class="card">${link(cur.task_id)} 等待${cur.wait_reason === 'EVENT' ? '事件' : '信号'}<br><code>${esc(k)}</code></div>`,
+            );
+        }
+        return lines.join('');
+      }
+      function graph(nodes, focus, mode) {
+        if (!nodes.length) {
+          $('view').innerHTML = '<div class="card">打开 Studio JSON 记录，或切换至行为树编辑。</div>';
+          return;
+        }
+        const by = new Map(nodes.map((n, i) => [n.key, i])),
+          levels = [],
+          placed = new Set();
+        let left = nodes.map((_, i) => i);
+        while (left.length) {
+          const level = left.filter((i) => nodes[i].parents.every((k) => placed.has(k) || !by.has(k)));
+          if (!level.length) {
+            $('view').textContent = '检测到循环依赖';
+            return;
+          }
+          if (!levels.length && mode === 'task')
+            level.sort((a, b) => Number(!!nodes[a].group) - Number(!!nodes[b].group));
+          levels.push(level);
+          for (const i of level) placed.add(nodes[i].key);
+          left = left.filter((i) => !placed.has(nodes[i].key));
+        }
+        const w = mode === 'task' ? 144 : 172,
+          dx = w + 22,
+          dy = 106,
+          h = 64,
+          wide = Math.max(...levels.map((l) => l.length));
+        const width = Math.max(wide * dx + 20, Math.floor($('view').clientWidth / zoom) - 16),
+          height = levels.length * dy + 12;
+        const pos = [];
+        levels.forEach((l, y) =>
+          l.forEach(
+            (i, x) => (pos[i] = { x: width / 2 + (x - (l.length - 1) / 2) * dx, y: 24 + y * dy }),
+          ),
+        );
+        let wires = '',
+          cards = '';
+        for (const [i, n] of nodes.entries()) {
+          const p = pos[i];
+          for (const k of n.parents) {
+            const t = pos[by.get(k)];
+            if (!t) continue;
+            const mid = (t.y + h + p.y) / 2;
+            wires += `<path d="M${t.x} ${t.y + h} C${t.x} ${mid} ${p.x} ${mid} ${p.x} ${p.y}" stroke="${focus === i || focus === by.get(k) ? '#5ce2bf' : '#526074'}" stroke-width="1.7" fill="none"/>`;
+          }
+          if (mode === 'task')
+            for (const id of n.blocked_by || []) {
+              const t = pos[by.get('t' + id)];
+              if (!t) continue;
+              let d;
+              if (t.y === p.y) {
+                const sign = Math.sign(t.x - p.x);
+                d = `M${p.x + (sign * w) / 2} ${p.y + h / 2} H${t.x - (sign * w) / 2}`;
+              } else d = `M${p.x - w / 3} ${p.y} Q${p.x - w / 3} ${t.y + h + 12} ${t.x} ${t.y + h}`;
+              wires += `<path d="${d}" stroke="#ffc364" stroke-width="2" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)"/>`;
+            }
+          const info = n.subtitle || n.state + (n.elapsed_ms != null ? ' · ' + fmt(n.elapsed_ms) : '');
+          cards += `<button class="node ${focus === i ? 'active' : ''}" data-act="${mode}:${i}" ${mode === 'xml' ? 'draggable="true"' : ''} style="left:${p.x - w / 2}px;top:${p.y}px;width:${w}px;height:${h}px;--tone:${color(n.state)}" title="${esc(n.name + ' ' + info)}"><span class="row">${dot(n.state)}<strong class="cut">${esc(n.name)}</strong></span><small class="cut">${esc(info)}</small></button>`;
+        }
+        const v = $('view'),
+          x = v.scrollLeft,
+          y = v.scrollTop;
+        v.innerHTML = `<div class="canvas" style="margin-top:${Math.max(0, ($('view').clientHeight / zoom - height) / 2)}px;width:${width}px;height:${height}px;zoom:${zoom}"><svg width="${width}" height="${height}"><defs><marker id="arrow" markerWidth="5" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L5 3L0 6" fill="#ffc364"/></marker></defs>${wires}</svg>${cards}</div>`;
+        v.scrollTo(x, y);
+      }
+      function leftPanel() {
+        $('left').innerHTML =
+          `<div class="row"><h2>任务</h2><small>${rows.length}</small><div class="sp"></div>${btn('blocked', '定位阻塞', 'plain')}</div><input type="search" id="search" placeholder="搜索任务、资源  /" aria-label="搜索" value="${esc(query)}"><div id="tasks"></div>`;
+        $('search').oninput = (e) => {
+          query = e.target.value;
+          taskList();
+        };
+        taskList();
+      }
+      function taskList() {
+        let html = '',
+          last = null;
+        rows.forEach((r, i) => {
+          if (
+            ![
+              r.name,
+              r.task_id,
+              r.state,
+              r.group,
+              ...(r.resources || []),
+              ...(r.waiting_events || []),
+              ...(r.waiting_signals || []),
+            ]
+              .join(' ')
+              .toLowerCase()
+              .includes(query.toLowerCase())
+          )
+            return;
+          if (last !== r.group) {
+            last = r.group;
+            html += `<h3>${esc(last || '独立任务')}</h3>`;
+          }
+          html += `<button class="item ${r.key === selected ? 'active' : ''}" data-act="task:${i}" title="${esc(r.task_id || r.name)}">${dot(r.state)}<strong>${esc(r.name)}</strong><span class="sp"></span><small>${esc(r.elapsed_ms != null ? fmt(r.elapsed_ms) : r.restored ? '已恢复' : '—')}</small></button>`;
+        });
+        $('tasks').innerHTML = html || '<small>没有匹配的任务</small>';
+      }
+      function details(r) {
+        if (!r) {
+          $('details').innerHTML = '<h2>等待任务</h2>';
+          return;
+        }
+        const waits = blockers(r);
+        let html = `<div class="row">${badge(r.state)}<small>${esc(r.group || '独立任务')}</small></div><h1 style="margin:9px 0">${esc(r.name)}</h1>`;
+        if (r.task_id !== r.name) html += `<code>${esc(r.task_id)}</code>`;
+        if (r.storage) html += '<div class="chain">工作流持久化失败</div>';
+        if (r.restored) html += '<p>已从持久化记录恢复</p>';
+        if (r.state === 'PENDING') html += '<p>尚未调度，检查上游依赖和并发上限。</p>';
+        if (waits) html += '<h3>等待链 · 点击任务追踪</h3>' + waits;
+        else if (r.wait_reason && r.wait_reason !== 'NONE') html += kv('等待原因', r.wait_reason);
+        if (r.outcome_code) html += kv('结果', r.outcome_code);
+        if (r.state === 'FAILED') {
+          for (let at = index - 1; at >= 0; --at) {
+            const j = frames[at].list.findIndex((x) => x.key === r.key);
+            const before = frames[at].list[j];
+            if (!before || before.state === 'FAILED') continue;
+            const wait = [
+              ...(before.waiting_signals || []),
+              ...(before.waiting_events || []),
+              ...(before.waiting_for || []).map((w) => w.resource),
+            ].filter(Boolean);
+            const cmd = frames[at].events.find(
+              (e) => e.kind === 'COMMAND' && wait.includes('ack/' + e.id),
+            );
+            html +=
+              '<div class="chain"><small>失败前一帧 · ' +
+              fmt(frames[at].ms - frames[0].ms) +
+              '</small><p>' +
+              esc(cmd ? '等待命令回执 · ' + cmd.topic : wait.join(' / ') || before.state) +
+              '</p>' +
+              btn('jump:' + at + ':' + j, '回看这一帧 ↗', 'link') +
+              '</div>';
+            break;
+          }
+        }
+        for (const e of r.errors || [])
+          html += `<div class="chain">${esc(e.code)} · ${esc(e.node)}</div>`;
+        if (r.parents.length)
+          html +=
+            '<h3>前置任务</h3>' +
+            r.parents
+              .map((k) => {
+                const i = rows.findIndex((x) => x.key === k);
+                return i >= 0 ? btn('task:' + i, rows[i].name, 'link') : '';
+              })
+              .join(' / ');
+        if (r.elapsed_ms != null)
+          html +=
+            '<hr>' +
+            kv('总耗时', fmt(r.elapsed_ms)) +
+            kv('排队', fmt(r.durations_ms?.QUEUED)) +
+            kv('执行', fmt(r.durations_ms?.RUNNING)) +
+            kv('当前优先级', r.effective_priority);
+        if (r.attempt) html += kv('尝试次数', r.attempt);
+        if (r.tree) html += btn('tab:1', '查看行为树 ↗', 'link');
+        if (r.log_omitted) html += kv('省略较早日志', r.log_omitted);
+        if (r.log?.length)
+          html +=
+            '<h3>任务日志 · 逆序</h3>' +
+            [...r.log]
+              .reverse()
+              .map(
+                (x) =>
+                  `<div class="event"><time>+${esc(x.ms)} ms</time>${esc(x.event)}<br><small>${esc([x.path || x.node, x.from, x.to, x.topic, x.correlation_id].filter(Boolean).join(' · '))}</small></div>`,
+              )
+              .join('');
+        $('details').innerHTML = html;
+      }
+
+      function timeline() {
+        const start = frames[0].ms,
+          span = frames.at(-1).ms - start;
+        const pct = (i) =>
+          span ? (100 * (frames[i].ms - start)) / span : (100 * i) / Math.max(1, frames.length - 1);
+        $('stamp').textContent = fmt(frame.ms - start) + ' / ' + fmt(span);
+        $('count').textContent =
+          index + 1 + ' / ' + frames.length + ' 帧' + (data.dropped ? ' · 已淘汰 ' + data.dropped : '');
+        $('seek').max = frames.length - 1;
+        $('seek').value = index;
+        const lanes = new Map();
+        frames.forEach((f, i) =>
+          f.list.forEach((r, j) => {
+            const key = JSON.stringify([r.group || '', r.group ? r.name : r.task_id]);
+            if (!lanes.has(key)) lanes.set(key, { name: r.name, blocks: '' });
+            const len = (i === frames.length - 1 ? 100 : pct(i + 1)) - pct(i);
+            lanes.get(key).blocks +=
+              `<button title="${esc(r.name + ' · ' + r.state + ' · ' + fmt(f.ms - start))}" data-act="jump:${i}:${j}" style="left:${Math.min(pct(i), 99.5)}%;width:${Math.max(0.5, len)}%;background:${color(r.state)}"></button>`;
+          }),
+        );
+        $('lanes').innerHTML = [...lanes.values()]
+          .map(
+            (l) =>
+              `<div class="lane"><button class="plain" disabled>${esc(l.name)}</button><div class="track">${l.blocks}<span class="cursor" style="left:${pct(index)}%"></span></div></div>`,
+          )
+          .join('');
+      }
+      function flatten(t) {
+        const result = [];
+        function add(n, parent) {
+          const key = result.length;
+          result.push({
+            name: n.name || n.type,
+            state: n.status,
+            key,
+            parents: parent == null ? [] : [parent],
+            node: n,
+            subtitle: n.status + ' · ' + fmt(n.running_ms),
+          });
+          for (const child of n.children || []) add(child, key);
+        }
+        if (t) add(t, null);
+        return result;
+      }
+      function blockedTask() {
+        const waiting = rows.filter((r) => r.blocked_by?.length);
+        const ids = new Set(waiting.map((r) => r.task_id));
+        return waiting.find((r) => r.blocked_by.some((k) => ids.has(k))) || waiting[0];
+      }
+      function render() {
+        if (editing) {
+          renderEditor();
+          return;
+        }
+        frame = frames[index];
+        rows = frame.list;
+        if (!rows.some((r) => r.key === selected))
+          selected = (blockedTask() || rows.find((r) => r.state === 'FAILED') || rows[0])?.key;
+        const current = rows.find((r) => r.key === selected);
+        leftPanel();
+        $('tabs').innerHTML =
+          '<nav class="wrap">' +
+          ['工作流', '行为树', '资源', '事件', '指标']
+            .map((v, i) => btn('tab:' + i, v, i === tab ? 'on' : ''))
+            .join('') +
+          '</nav><div class="sp"></div>' +
+          (tab < 2 ? zoomButtons() : '');
+        $('view').className = tab < 2 ? '' : 'list';
+        $('legend').innerHTML =
+          [
+            ['RUNNING', '运行'],
+            ['QUEUED', '排队'],
+            ['SUCCEEDED', '完成'],
+            ['FAILED', '失败'],
+            ['PENDING', '未启动'],
+          ]
+            .map(([s, t]) => `<span>${dot(s)} ${t}</span>`)
+            .join('') + '<span class="sp"></span><span style="color:var(--amber)">╌╌▶ 阻塞关系</span>';
+        details(current);
+        if (tab === 0) graph(rows, rows.indexOf(current), 'task');
+        if (tab === 1) {
+          treeNodes = flatten(current?.tree);
+          if (!treeNodes.length)
+            $('view').innerHTML =
+              '<div class="card">此帧未采集行为树。请在宿主线程调用 capture 时启用 trees，或选择已启动的任务。</div>';
+          else {
+            if (treeFocus >= treeNodes.length) treeFocus = 0;
+            graph(treeNodes, treeFocus, 'tree');
+            const n = treeNodes[treeFocus].node;
+            $('details').insertAdjacentHTML(
+              'afterbegin',
+              `<h2>${esc(n.type)}</h2><code>${esc(n.path)}</code>${kv('结束区间累计耗时', fmt(n.running_ms))}${kv('尝试次数', n.attempts || 0)}<hr>`,
+            );
+          }
+        }
+        if (tab === 2) {
+          $('view').innerHTML =
+            '<h2>资源分配</h2>' +
+            Object.entries(frame.leases.resources)
+              .map(
+                ([name, item]) =>
+                  `<div class="card"><h2>${esc(name)} ${item.quarantined ? '· 已隔离' : ''}</h2>${item.capacity ? kv('容量', item.used_units + ' / ' + item.capacity) : ''}<h3>当前持有</h3>${item.owners.map((o) => link(o.task_id) + ' · ' + esc(o.mode) + ' × ' + esc(o.units)).join('<br>') || '空闲'}<h3>等待队列</h3>${item.waiters.map(link).join(' → ') || '无'}</div>`,
+              )
+              .join('');
+        }
+        if (tab === 3) {
+          const ids = new Set(frame.events.filter((e) => e.kind === 'ACK').map((e) => e.id));
+          $('view').innerHTML =
+            '<h2>事件与命令 · 最近 128 条</h2>' +
+            kv('历史覆盖 / 拒绝', frame.event_stats.dropped + ' / ' + frame.event_stats.rejected) +
+            [...frame.events]
+              .reverse()
+              .map(
+                (e) =>
+                  `<div class="card"><div class="row">${badge(e.kind)}<b>${esc(e.topic)}</b><small>#${esc(e.seq)} · ${esc(e.ms)} ms</small></div><code>${esc(e.id)}</code>${e.kind === 'COMMAND' ? kv('回执', ids.has(e.id) ? '已收到' : '窗口内未见') : ''}</div>`,
+              )
+              .join('');
+        }
+        if (tab === 4)
+          $('view').innerHTML =
+            '<h2>调度器 · 墙钟指标</h2><div class="card">' +
+            Object.entries(frame.metrics)
+              .map(([k, v]) => kv(k, v))
+              .join('') +
+            '</div><h2>事件缓冲区</h2><div class="card">' +
+            Object.entries(frame.event_stats)
+              .map(([k, v]) => kv(k, v))
+              .join('') +
+            '</div>' +
+            btn('metrics', '导出指标 CSV');
+        timeline();
+      }
+      function zoomButtons() {
+        return btn('minus', '−') + btn('reset', Math.round(zoom * 100) + '%') + btn('plus', '+');
+      }
+      function stop() {
+        clearTimeout(playing);
+        playing = null;
+        $('play').textContent = '▶';
+      }
+      function jump(i, j) {
+        stop();
+        const old = rows.find((r) => r.key === selected);
+        index = Math.max(0, Math.min(frames.length - 1, i));
+        const next = frames[index].list;
+        selected =
+          next[j]?.key || next.find((n) => n.group === old?.group && n.name === old?.name)?.key || '';
+        render();
+      }
+      function play() {
+        if (playing) return stop();
+        if (index === frames.length - 1) jump(0);
+        const tick = () => {
+          if (index >= frames.length - 1) return stop();
+          $('play').textContent = 'Ⅱ';
+          const delay = Math.min(
+            10000,
+            Math.max(100, frames[index + 1].ms - frame.ms) / parseFloat($('speed').value),
+          );
+          playing = setTimeout(() => {
+            jump(index + 1);
+            tick();
+          }, delay);
+        };
+        tick();
+      }
+      function focusTask(i) {
+        selected = rows[i].key;
+        treeFocus = 0;
+        if (tab > 1) tab = 0;
+        render();
+        $('details').scrollTop = 0;
+        $('view').querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      function action(a) {
+        const [op, arg, extra] = a.split(':'),
+          i = Number(arg);
+        if (['minus', 'reset', 'plus'].includes(op)) {
+          zoom = op === 'reset' ? 1 : Math.max(0.4, Math.min(2, zoom + (op === 'plus' ? 0.1 : -0.1)));
+          render();
+          return;
+        }
+        if (editing) {
+          editAction(op, i);
+          return;
+        }
+        if (op === 'task') focusTask(i);
+        if (op === 'tab') {
+          tab = i;
+          treeFocus = 0;
+          render();
+        }
+        if (op === 'tree') {
+          treeFocus = i;
+          render();
+        }
+        if (op === 'jump') jump(i, Number(extra));
+        if (op === 'blocked') {
+          const id = rows.indexOf(blockedTask());
+          if (id < 0) return notice('当前帧没有资源阻塞');
+          tab = 0;
+          focusTask(id);
+        }
+        if (op === 'metrics') {
+          const keys = [
+            'max_queue_delay_ms',
+            'max_timer_lateness_ms',
+            'max_action_start_ms',
+            'slow_starts',
+            'current_job_ms',
+          ];
+          save(
+            'metrics.csv',
+            [
+              'ms,' + keys.join(','),
+              ...frames.map((f) => [f.ms, ...keys.map((k) => Number(f.metrics[k]))].join(',')),
+            ].join('\n'),
+          );
+        }
+      }
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-act]');
+        if (el) action(el.dataset.act);
+      });
+      $('play').onclick = play;
+      $('prev').onclick = () => jump(index - 1);
+      $('next').onclick = () => jump(index + 1);
+      $('seek').oninput = (e) => jump(+e.target.value);
+      $('failure').onclick = () => {
+        const i = frames.findIndex((f) => f.list.some((r) => ['FAILED', 'REJECTED'].includes(r.state)));
+        if (i < 0) return notice('记录中没有失败任务');
+        tab = 0;
+        jump(
+          i,
+          frames[i].list.findIndex((r) => ['FAILED', 'REJECTED'].includes(r.state)),
+        );
+      };
+      document.addEventListener('keydown', (e) => {
+        if (editing || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)) return;
+        if (e.key === '/') {
+          e.preventDefault();
+          $('search').focus();
+        }
+        if (e.key === ' ') {
+          e.preventDefault();
+          play();
+        }
+        if (e.key === 'ArrowLeft') jump(index - 1);
+        if (e.key === 'ArrowRight') jump(index + 1);
+      });
+      $('export').onclick = () => save('studio.json', JSON.stringify(data));
+      $('open').onclick = () => $('file').click();
+      function unwatch() {
+        watching = null;
+        $('watch').textContent = '跟踪文件';
+      }
+      $('file').onchange = async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          unwatch();
+          stop();
+          load(JSON.parse(await f.text()));
+        } catch (err) {
+          notice(err.message);
+        }
+        e.target.value = '';
+      };
+      $('watch').onclick = async () => {
+        if (watching) {
+          unwatch();
+          $('source').textContent = '已暂停跟踪';
+          return;
+        }
+        if (!window.showOpenFilePicker)
+          return notice('当前浏览器不支持文件跟踪，请使用 Chrome / Edge 或手动打开 JSON');
+        try {
+          const [handle] = await showOpenFilePicker();
+          watching = handle;
+          stop();
+          $('watch').textContent = '停止跟踪';
+          let prev;
+          while (watching === handle) {
+            const f = await handle.getFile();
+            if (prev !== f.lastModified) {
+              const d = JSON.parse(await f.text());
+              if (watching !== handle) break;
+              load(d, true);
+              prev = f.lastModified;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+        } catch (e) {
+          unwatch();
+          if (e.name !== 'AbortError') notice(e.message);
+        }
+      };
+
+      let xml = `<root BTCPP_format="4">
+  <BehaviorTree ID="Main">
+    <Sequence>
+      <CheckState key="ready" equals="true"/>
+      <SendCommand topic="pick" command_id="{cid}"/>
+      <WaitForAck command_id="{cid}"/>
+    </Sequence>
+  </BehaviorTree>
+</root>`,
+        undo = [],
+        chosen = 0,
+        treeIndex = 0,
+        xmlNodes = [],
+        dragged = null;
+      const controls = [
+        'Sequence',
+        'Fallback',
+        'ReactiveSequence',
+        'ReactiveFallback',
+        'Parallel',
+        'SequenceWithMemory',
+      ];
+      const decorators = [
+        'Inverter',
+        'ForceSuccess',
+        'ForceFailure',
+        'RetryUntilSuccessful',
+        'Repeat',
+        'Timeout',
+        'Delay',
+      ];
+      const defaults = {
+        CheckState: 'key="ready"',
+        WaitForSignal: 'key="go"',
+        WaitForEvent: 'topic="start"',
+        SendCommand: 'topic="work" command_id="{cid}"',
+        WaitForAck: 'command_id="{cid}"',
+        RetryUntilSuccessful: 'num_attempts="3"',
+        Repeat: 'num_cycles="2"',
+        Timeout: 'msec="1000"',
+        Delay: 'delay_msec="100"',
+        Parallel: 'success_count="-1" failure_count="1"',
+      };
+      function parseXML() {
+        if (/<!DOCTYPE/i.test(xml)) throw Error('不支持 DOCTYPE');
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        if (doc.querySelector('parsererror')) throw Error('XML 语法错误，请检查标签和属性引号');
+        if (doc.documentElement.tagName !== 'root') throw Error('需要 root 根元素');
+        const trees = [...doc.documentElement.children].filter((x) => x.tagName === 'BehaviorTree');
+        if (!trees.length) throw Error('缺少 BehaviorTree');
+        treeIndex = Math.min(treeIndex, trees.length - 1);
+        const tree = trees[treeIndex];
+        xmlNodes = [...tree.querySelectorAll('*')];
+        chosen = Math.min(chosen, Math.max(0, xmlNodes.length - 1));
+        return { doc, trees, tree };
+      }
+      function checkXML(trees) {
+        const errors = [];
+        const ids = new Set();
+        for (const t of trees) {
+          const id = t.getAttribute('ID');
+          if (!id || ids.has(id)) errors.push('树 ID 缺失或重复');
+          ids.add(id);
+          if (t.children.length !== 1) errors.push('每棵树需要一个顶层节点');
+          for (const n of t.querySelectorAll('*')) {
+            const tag = n.tagName;
+            if (controls.includes(tag) && !n.children.length) errors.push(tag + ' 缺少子节点');
+            if (decorators.includes(tag) && n.children.length !== 1)
+              errors.push(tag + ' 需要一个子节点');
+            if (
+              [
+                'AlwaysSuccess',
+                'AlwaysFailure',
+                'WaitForEvent',
+                'WaitForAck',
+                'SendCommand',
+                'WaitForSignal',
+                'CheckState',
+              ].includes(tag) &&
+              n.children.length
+            )
+              errors.push(tag + ' 不允许子节点');
+            for (const key of Object.hasOwn(defaults, tag)
+              ? [...defaults[tag].matchAll(/(\w+)=/g)].map((m) => m[1])
+              : [])
+              if (!n.getAttribute(key)) errors.push(tag + ' 缺少 ' + key);
+          }
+        }
+        return errors;
+      }
+      function editorGraph() {
+        const info = $('validation');
+        xmlNodes = [];
+        try {
+          const { trees } = parseXML();
+          $('which').innerHTML = trees
+            .map(
+              (t, i) =>
+                `<option ${i === treeIndex ? 'selected' : ''} value="${i}">${esc(t.getAttribute('ID'))}</option>`,
+            )
+            .join('');
+          const errors = checkXML(trees);
+          info.textContent = errors.length
+            ? errors.join(' · ')
+            : '基础结构检查通过 · 完整校验请运行 nebula validate';
+          info.style.color = errors.length ? 'var(--amber)' : 'var(--mint)';
+          graph(
+            xmlNodes.map((n, i) => {
+              const parent = xmlNodes.indexOf(n.parentElement);
+              return {
+                key: i,
+                parents: parent < 0 ? [] : [parent],
+                name: n.tagName,
+                state: 'IDLE',
+                subtitle: [...n.attributes].map((a) => a.name + '=' + a.value).join(' ') || 'BT.CPP',
+              };
+            }),
+            chosen,
+            'xml',
+          );
+          $('attrs').value = xmlNodes[chosen]
+            ? new XMLSerializer().serializeToString(xmlNodes[chosen].cloneNode(false))
+            : '';
+        } catch (e) {
+          info.textContent = e.message;
+          info.style.color = 'var(--red)';
+          $('view').textContent = '请先修复右侧 XML';
+          $('attrs').value = '';
+        }
+      }
+      function renderEditor() {
+        $('view').className = '';
+        $('left').innerHTML =
+          '<h2>节点库</h2><small>选中父节点后点击添加</small>' +
+          [
+            ['控制', controls],
+            ['装饰', decorators],
+            [
+              '动作与条件',
+              [
+                'AlwaysSuccess',
+                'AlwaysFailure',
+                'CheckState',
+                'WaitForSignal',
+                'WaitForEvent',
+                'SendCommand',
+                'WaitForAck',
+              ],
+            ],
+          ]
+            .map(
+              ([label, names]) =>
+                `<h3>${label}</h3>` +
+                names
+                  .map(
+                    (tag) => `<button class="item" data-add="${tag}" draggable="true">${tag}</button>`,
+                  )
+                  .join(''),
+            )
+            .join('');
+        $('tabs').innerHTML =
+          '<select id="which" aria-label="行为树"></select>' +
+          btn('undo', '撤销') +
+          btn('up', '上移') +
+          btn('down', '下移') +
+          btn('delete', '删除') +
+          '<span class="sp"></span>' +
+          zoomButtons();
+        $('legend').textContent = '拖动节点到新父节点 · 直接编辑右侧 XML 可添加自定义节点';
+        $('details').innerHTML =
+          '<div class="row"><h2>行为树 XML</h2><span class="sp"></span>' +
+          btn('import', '导入') +
+          btn('download', '导出 XML', 'primary') +
+          '</div><input type="file" id="xmlFile" accept=".xml" hidden><textarea id="code" spellcheck="false" aria-label="XML"></textarea><div id="validation"></div><hr><h2>所选节点</h2><textarea id="attrs" style="min-height:74px" aria-label="节点属性"></textarea>' +
+          btn('apply', '应用标签和属性');
+        $('code').value = xml;
+        $('code').oninput = (e) => {
+          remember();
+          xml = e.target.value;
+          editorGraph();
+        };
+        $('which').onchange = (e) => {
+          treeIndex = +e.target.value;
+          chosen = 0;
+          editorGraph();
+        };
+        $('xmlFile').onchange = async (e) => {
+          if (e.target.files[0]) {
+            const value = await e.target.files[0].text();
+            remember();
+            xml = value;
+            treeIndex = chosen = 0;
+            if (editing) renderEditor();
+          }
+        };
+        editorGraph();
+      }
+      function remember() {
+        undo.push({ xml, chosen, treeIndex });
+        if (undo.length > 60) undo.shift();
+      }
+      function change(op, tag, index = chosen) {
+        try {
+          const { doc, tree } = parseXML();
+          const n = xmlNodes[index] || tree;
+          let target = n;
+          if (op === 'add' || op === 'move') {
+            if (n === tree && tree.children.length) throw Error('请先选中父节点');
+            if (
+              n !== tree &&
+              !controls.includes(n.tagName) &&
+              !decorators.includes(n.tagName) &&
+              !n.children.length
+            )
+              throw Error('请选中控制或装饰节点');
+            if (decorators.includes(n.tagName) && n.children.length)
+              throw Error('装饰节点只能有一个子节点');
+            if (op === 'move') {
+              target = xmlNodes[+tag];
+              if (!target || target.contains(n)) throw Error('不能把节点移动到自身或后代');
+            } else {
+              const node = new DOMParser().parseFromString(
+                '<' + tag + ' ' + (defaults[tag] || '') + '/>',
+                'application/xml',
+              ).documentElement;
+              target = doc.importNode(node, true);
+            }
+            n.appendChild(target);
+          } else {
+            if (n === tree) throw Error('请先添加节点');
+            if (op === 'delete') {
+              target = n.parentElement;
+              n.remove();
+            }
+            if (op === 'up' && n.previousElementSibling)
+              n.parentElement.insertBefore(n, n.previousElementSibling);
+            if (op === 'down' && n.nextElementSibling)
+              n.parentElement.insertBefore(n.nextElementSibling, n);
+            if (op === 'apply') {
+              const node = new DOMParser().parseFromString($('attrs').value, 'application/xml');
+              if (
+                node.querySelector('parsererror') ||
+                node.documentElement.childNodes.length ||
+                node.doctype
+              )
+                throw Error('请输入一个自闭合标签');
+              target = doc.importNode(node.documentElement, false);
+              while (n.firstChild) target.appendChild(n.firstChild);
+              n.replaceWith(target);
+            }
+          }
+          remember();
+          xml = new XMLSerializer().serializeToString(doc);
+          chosen = Math.max(0, [...tree.querySelectorAll('*')].indexOf(target));
+          renderEditor();
+        } catch (e) {
+          notice(e.message);
+        }
+      }
+      function editAction(op, i) {
+        if (op === 'xml') {
+          chosen = i;
+          editorGraph();
+          return;
+        }
+        if (op === 'undo') {
+          if (undo.length) {
+            ({ xml, chosen, treeIndex } = undo.pop());
+            renderEditor();
+          }
+          return;
+        }
+        if (op === 'import') return $('xmlFile').click();
+        if (op === 'download') {
+          try {
+            const { trees } = parseXML(),
+              errors = checkXML(trees);
+            if (errors.length) return notice(errors[0]);
+            save('tree.xml', xml);
+          } catch (e) {
+            notice(e.message);
+          }
+          return;
+        }
+        change(op);
+      }
+      document.addEventListener('click', (e) => {
+        if (editing && e.target.dataset.add) change('add', e.target.dataset.add);
+      });
+      document.addEventListener('dragstart', (e) => {
+        if (!editing) return;
+        const el = e.target.closest('[draggable=true]');
+        if (el) {
+          dragged = el.dataset.add ? ['add', el.dataset.add] : ['move', el.dataset.act.split(':')[1]];
+          e.dataTransfer.setData('text/plain', dragged.join(':'));
+        }
+      });
+      document.addEventListener('dragend', () => (dragged = null));
+      $('view').ondragover = (e) => {
+        if (editing && dragged) e.preventDefault();
+      };
+      $('view').ondrop = (e) => {
+        e.preventDefault();
+        const node = e.target.closest('.node');
+        if (editing && dragged && node) change(...dragged, +node.dataset.act.split(':')[1]);
+      };
+      function mode(edit) {
+        stop();
+        editing = edit;
+        zoom = 1;
+        document.body.classList.toggle('edit', edit);
+        $('monitor').classList.toggle('on', !edit);
+        $('editor').classList.toggle('on', edit);
+        for (const id of ['open', 'watch', 'export', 'source']) $(id).hidden = edit;
+        render();
+      }
+      $('editor').onclick = () => mode(true);
+      $('monitor').onclick = () => mode(false);
+      let resizeTimer;
+      window.onresize = () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => (editing ? editorGraph() : render()), 100);
+      };
+      const embedded = $('recording').textContent.trim();
+      if (embedded.startsWith('{')) load(JSON.parse(embedded));
+      else
+        load({
+          format: 'nebulabt.studio/1',
+          frames: [
+            {
+              ms: 0,
+              tasks: [],
+              groups: [],
+              events: [],
+              metrics: {},
+              leases: { resources: {} },
+              event_stats: { dropped: 0, rejected: 0 },
+            },
+          ],
+        });
+    </script>
+  </body>
+</html>

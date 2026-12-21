@@ -1251,3 +1251,33 @@ attempt 递增。存储失败会停止派发，检查 run.persistenceError()。
 本地文件后端同步写入完整快照，可能增加调度延迟。请使用独立受控目录，
 保留锁文件，不要将敏感参数放入公开目录。任务组不保存实时黑板和外部系统状态。
 详见[恢复示例与限制](GROUP_RECOVERY.md)。
+
+## M08 Studio
+
+执行 `nebula studio demo.html`，直接在浏览器打开。无需启动服务。
+默认停在第 420 毫秒。Inspect 等待相机，Pick 预留了相机，但仍需要
+Calibrate 持有的机械臂。点击右侧持有者可追到 arm.ready 信号。
+
+点击“跳到失败”，再点“回看这一帧”，查看 Dispatch 超时前的回执等待。
+在“事件”中通过同一 ID 对照命令和回执。窗口中没有回执不能单独证明命令失败。
+时间线按采样帧回放，可能错过短暂状态。“指标”支持导出 CSV。
+
+接入业务时包含 nebulabt/core/studio.hpp，在引擎外部的单一宿主线程周期性调用。
+
+```cpp
+nebulabt::StudioRecorder studio(120);
+// 每次采样复用同一个 recorder
+studio.capture(engine, {{"delivery", groupHandle}}, {retainedTask}, true);
+studio.write("run.json");
+```
+
+通过 `nebula studio report.html run.json` 生成报告，也可在页面打开 JSON。
+支持文件选择 API 的 Chromium 浏览器可以点击“跟踪文件”，每秒读取一次更新。
+最后一个参数开启行为树详情，每个运行任务最多可能等待调度器两秒。
+手动轮询模式和低延迟场景请用默认 false。每帧最多导出每任务 64 条近期日志和
+128 条事件头。任务标识、节点名、主题和关联 ID 仍需按业务要求处理。
+
+“行为树编辑”支持导入 XML、拖放节点、修改标签与属性、撤销和下载。
+编辑的是独立文档，修改后务必导出。页面只做基础结构检查，
+导出后使用 `nebula validate tree.xml` 及业务宿主验证自定义节点。
+详见[完整接入示例](STUDIO.md)。

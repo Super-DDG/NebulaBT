@@ -545,10 +545,13 @@ static int cmdExplain(int argc, char** argv) {
   return 0;
 }
 
+int studioCommand(int argc, char** argv);
+
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: nebula <command> [args]\n"
               << "commands:\n"
+              << "  studio <output.html> [recording.json]\n"
               << "  validate <tree.xml> [schema.json] [--json]\n"
               << "  journal  <file.jsonl>\n"
               << "  doc      <tree.xml>\n"
@@ -558,6 +561,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string cmd = argv[1];
+  if (cmd == "studio") return studioCommand(argc, argv);
   if (cmd == "--version") {
     std::cout << "NebulaBT " << nebulabt::kVersion << '\n';
     return 0;

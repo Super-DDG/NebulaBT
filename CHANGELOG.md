@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.16.0-rc.1] - Unreleased
+
+- Added StudioRecorder, offline Studio reports, visual XML editing and browser regression tests.
+- ChildResult retains dependency names after a group joins. Rebuild C++ consumers.
+- The existing Groot2 integration and runtime scheduling policies are unchanged.
+
 ## [1.15.0-rc.1] - Unreleased
 
 - Added opt-in DAG recovery, exclusive GroupStore sessions and a POSIX snapshot backend.

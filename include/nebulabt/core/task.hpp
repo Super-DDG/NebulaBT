@@ -156,6 +156,7 @@ public:
 
 private:
   friend class Engine;
+  friend class StudioRecorder;
   friend struct detail::EngineCore;
   TaskHandle(std::shared_ptr<detail::TaskContext> ctx,
              std::shared_ptr<detail::EngineCore> core);
