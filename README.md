@@ -203,6 +203,11 @@ recovery, with exact pack version preflight and runtime rollback APIs.
 
 See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
 
+## Crash recovery
+
+[Durable task groups](docs/GROUP_RECOVERY.md) record child intent before admission,
+retain completed outcomes and require reconciliation for interrupted work.
+
 ## Task groups
 
 [Compose independent trees](docs/TASK_GROUPS.md) with parallel roots, dependency joins,
@@ -241,7 +246,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 20 CTest cases for unit tests, concurrency
+The default configuration registers 21 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

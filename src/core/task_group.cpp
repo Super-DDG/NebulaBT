@@ -1,4 +1,5 @@
 #include "engine_core.hpp"
+#include "group_persistence.hpp"
 #include <condition_variable>
 #include <deque>
 #include <set>
@@ -21,6 +22,7 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
 
   std::shared_ptr<EngineCore> core;
   TaskGroup plan;
+  GroupPersistence persistence;
   std::vector<Node> nodes;
   std::deque<Index> ready;
   Index active = 0;
@@ -95,6 +97,27 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
     }
   }
 
+  void restore(const GroupRecovery& options) {
+    persistence.initialize(plan, options, results, canceled);
+    ready.clear();
+    for (Index i = 0; i < results.size(); ++i) {
+      const auto status = results[i].status;
+      if (status == C::Pending)
+        continue;
+      const bool success = status == C::Succeeded;
+      if (!success)
+        failed = true;
+      for (auto j : nodes[i].successors) {
+        --nodes[j].remaining;
+        if (!success)
+          nodes[j].blocker = results[i].name;
+      }
+    }
+    for (Index i = 0; i < results.size(); ++i)
+      if (results[i].status == C::Pending && nodes[i].remaining == 0)
+        ready.push_back(i);
+  }
+
   void finish(Index i, S outcome) {
     std::unique_lock<std::mutex> lock(mu);
     --active;
@@ -106,6 +129,7 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
       r.reason = toString(outcome);
       failed = true;
     }
+    persistence.save(results, canceled);
     release(i, outcome == S::Succeeded);
     drive(lock);
   }
@@ -114,14 +138,17 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
     for (;;) {
       if (core->shutting_down)
         canceled = true;
-      if (canceled || (failed && plan.failure_policy == GroupFailurePolicy::FailFast)) {
+      if (!persistence.error.empty() || canceled ||
+          (failed && plan.failure_policy == GroupFailurePolicy::FailFast)) {
         if (!stopping) {
           stopping = true;
           state = S::Stopping;
           for (auto& r : results) {
             if (r.status == C::Pending) {
               r.status = C::Skipped;
-              r.reason = canceled ? "group canceled" : "fail fast";
+              r.reason = !persistence.error.empty() ? "persistence failure"
+                         : canceled                 ? "group canceled"
+                                                    : "fail fast";
             } else if (r.status == C::Active)
               r.task.cancel();
           }
@@ -138,6 +165,14 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
         r.status = C::Skipped;
         r.reason = "dependency did not succeed: " + node.blocker;
         release(i, false);
+        continue;
+      }
+      // A crash after this write requires reconciliation, even before first tick.
+      ++r.attempt;
+      r.status = C::Active;
+      if (!persistence.save(results, canceled)) {
+        r.status = C::Rejected;
+        r.reason = persistence.error;
         continue;
       }
       // Never hold the group mutex across admission (priority hook, logger).
@@ -162,11 +197,19 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
         failed = true;
         r.status = C::Rejected;
         r.reason = child.error();
+        persistence.save(results, canceled);
         release(i, false);
       }
     }
     if (!active) {
-      state = canceled ? S::Canceled : failed ? S::Failed : S::Succeeded;
+      persistence.save(results, canceled);
+      persistence.session.reset();
+      persistence.owner.reset();
+      persistence.identity = nullptr;
+      state = !persistence.error.empty() ? S::Failed
+              : canceled                 ? S::Canceled
+              : failed                   ? S::Failed
+                                         : S::Succeeded;
       done.notify_all();
       // Destruct unused trees outside the view lock. Keep only the result handles.
       lock.unlock();
@@ -179,6 +222,18 @@ struct GroupRun : std::enable_shared_from_this<GroupRun> {
 } // namespace detail
 
 TaskGroupHandle Engine::submitGroup(TaskGroup group) {
+  return submitGroupImpl(std::move(group), nullptr);
+}
+TaskGroupHandle Engine::submitGroup(TaskGroup group, GroupRecovery recovery) {
+  return submitGroupImpl(std::move(group), &recovery);
+}
+TaskGroupHandle Engine::submitGroupImpl(TaskGroup group, const GroupRecovery* recovery) {
+  if (recovery) {
+    for (auto& task : group.tasks)
+      if (task.spec.task_id.empty())
+        task.spec.task_id = "dag/" + std::to_string(recovery->group_id.size()) + "/" +
+                            recovery->group_id + "/" + task.name;
+  }
   auto run = std::make_shared<detail::GroupRun>();
   run->core = core_;
   run->plan = std::move(group);
@@ -199,6 +254,15 @@ TaskGroupHandle Engine::submitGroup(TaskGroup group) {
       return TaskGroupHandle(task.name + ": " + e.what());
     }
   }
+  if (recovery) {
+    try {
+      run->restore(*recovery);
+    } catch (const std::exception& e) {
+      return TaskGroupHandle(std::string("group recovery: ") + e.what());
+    } catch (...) {
+      return TaskGroupHandle("group recovery failed");
+    }
+  }
   if (core_->shutting_down || !core_->scheduler.post([run] {
         std::unique_lock<std::mutex> lock(run->mu);
         if (!run->canceled)
@@ -215,6 +279,12 @@ TaskState TaskGroupHandle::state() const {
   std::lock_guard<std::mutex> lock(run_->mu);
   return run_->state;
 }
+std::string TaskGroupHandle::persistenceError() const {
+  if (!run_)
+    return {};
+  std::lock_guard<std::mutex> lock(run_->mu);
+  return run_->persistence.error;
+}
 bool TaskGroupHandle::cancel() const {
   if (!run_)
     return false;
@@ -223,6 +293,7 @@ bool TaskGroupHandle::cancel() const {
     return false;
   run_->canceled = true;
   run_->state = TaskState::Stopping;
+  run_->persistence.save(run_->results, true);
   for (auto& r : run_->results)
     if (r.status == ChildStatus::Active)
       r.task.cancel();

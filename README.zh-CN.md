@@ -69,6 +69,10 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 完整使用文档(节点/树/schema/恢复/树包/测试/线程模型/Agent):
 [docs/USAGE.md](docs/USAGE.md)。
 
+## 任务组恢复
+
+[恢复指南](docs/USAGE.md#m07-group-recovery)介绍执行意图、故障恢复和结果未知时的对账。
+
 ## 任务组与 DAG
 
 [任务组合指南](docs/USAGE.md#m06-task-groups)介绍并行分支、汇合、取消和失败隔离。
@@ -114,7 +118,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 20 项 CTest，涵盖单测、并发压测、
+默认配置注册 21 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

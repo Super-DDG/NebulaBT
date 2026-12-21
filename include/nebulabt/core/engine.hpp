@@ -95,6 +95,7 @@ public:
   /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
   TaskGroupHandle submitGroup(TaskGroup group);
+  TaskGroupHandle submitGroup(TaskGroup group, GroupRecovery recovery);
   /// Submit a tree from an XML file.
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec = {});
 
@@ -215,6 +216,7 @@ public:
 
 private:
   friend struct detail::GroupRun;
+  TaskGroupHandle submitGroupImpl(TaskGroup group, const GroupRecovery* recovery);
   static TaskHandle submitTree(const std::shared_ptr<detail::EngineCore>& core_,
                         std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                         const std::string& packName = {},

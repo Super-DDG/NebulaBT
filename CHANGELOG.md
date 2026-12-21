@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.15.0-rc.1] - Unreleased
+
+- Added opt-in DAG recovery, exclusive GroupStore sessions and a POSIX snapshot backend.
+- Added stable child IDs, attempt counters and explicit reconciliation of uncertain work.
+- Rebuild C++ consumers after the ChildResult layout change. Default groups remain volatile.
+
 ## [1.14.0-rc.1] - Unreleased
 
 - Added TaskGroup and Engine::submitGroup for dependency-ordered XML tasks.

@@ -66,3 +66,10 @@ writes likewise occur after unlocking. Each wake may revisit all event waiters.
 [ADR-008](docs/adr/ADR-008-task-groups.md) describes graph validation and
 scheduler ownership. A group holds no resource lease. Every admitted child
 passes through the same admission and cleanup path as an individual tree.
+
+## Group durability
+
+[ADR-009](docs/adr/ADR-009-group-recovery.md) defines the child admission
+boundary. GroupPersistence validates workflow identity and tracks attempts.
+GroupSession owns exclusive storage access. GroupRun persists each outcome
+before a dependent can start. Single-tree journals retain their existing API.

@@ -1,4 +1,5 @@
 #pragma once
+#include "nebulabt/core/group_store.hpp"
 #include "nebulabt/core/task.hpp"
 #include <cstddef>
 #include <utility>
@@ -30,6 +31,8 @@ struct ChildResult {
   ChildStatus status = ChildStatus::Pending;
   TaskHandle task;
   std::string reason;
+  uint64_t attempt = 0;
+  bool restored = false;
 };
 
 class TaskGroupHandle {
@@ -38,6 +41,8 @@ public:
   explicit operator bool() const { return static_cast<bool>(run_); }
   const std::string& error() const { return error_; }
   TaskState state() const;
+  /// Empty unless the runtime could not persist a transition.
+  std::string persistenceError() const;
   /// Request cancellation. Terminal status is published only after all admitted children finish.
   bool cancel() const;
   /// Block only on a host thread. Manual engines need a separate scheduler driver.

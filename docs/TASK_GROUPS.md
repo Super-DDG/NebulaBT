@@ -47,5 +47,5 @@ source, or pass application data through your own store.
   callbacks or guarantee external work has stopped. waitFor returns the
   current state on timeout without canceling. Dropping a handle leaves work
   running. Drive external loops with poll() before checking completion.
-- Graphs are static and in memory. The group itself is absent from activeTasks().
-  Recovery of an entire graph across restarts is outside this release.
+- Graphs are static. The group itself is absent from activeTasks(). For optional
+  cross-process recovery see [Durable task groups](GROUP_RECOVERY.md).

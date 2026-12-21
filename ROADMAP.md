@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.14.0-rc.1. CMake uses the numeric version 1.14.0.
+The current candidate is 1.15.0-rc.1. CMake uses the numeric version 1.15.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -52,3 +52,10 @@ Also cover early replies, discarded history, independent readers and TTL expiry.
 Reject a disconnected cycle before admitting even a valid root. Join a diamond
 only after both branches succeed. Cancel running and resource-queued children
 and verify the group reaches its terminal state after both children do.
+
+## M07 regression covered by tests/test_group_recovery.cpp
+
+Kill a process after durable intent, after an external effect and after the
+completion record. Verify no automatic replay of uncertain work. Kill with
+two outstanding intents and require both decisions before dispatch. Exercise
+write failures, lock contention, cancellation, plan drift and torn snapshots.

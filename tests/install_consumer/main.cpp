@@ -35,5 +35,7 @@ int main() {
   const auto xml = R"(<root BTCPP_format="4"><BehaviorTree ID="child"><AlwaysSuccess/></BehaviorTree></root>)";
   auto group = engine.submitGroup({{{"first", xml}, {"second", xml, {"first"}}}});
   if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
+  nebulabt::GroupRecovery recovery{nebulabt::fileGroupStore(""), "installed"};
+  if (engine.submitGroup({{{"bad-path", xml}}}, recovery)) return 6;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

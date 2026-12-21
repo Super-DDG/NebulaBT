@@ -1224,3 +1224,30 @@ failure_policy 设为 nebulabt::GroupFailurePolicy::ContinueIndependent。
 调用 run.cancel() 后请等待收尾；waitFor 超时只返回当前状态。调度线程内不要调用 join()，
 外部循环模式需继续 poll()。取消不会回滚外部操作，任务组本身不跨进程恢复。
 详见[完整示例和接口语义](TASK_GROUPS.md)。
+
+## M07 Group Recovery
+
+默认任务组仍在内存中执行。需要跨进程恢复时，为每次业务操作分配唯一 ID 和独立文件。
+首次提交使用 Create。重启后使用原来的任务定义、动作版本和文件，显式指定 Resume。
+
+```cpp
+nebulabt::GroupRecovery options{
+    nebulabt::fileGroupStore("order-42.snapshot"), "order-42-v1"};
+options.mode = nebulabt::RecoveryMode::Resume;
+options.reconcile = [](const nebulabt::UncertainChild& child) {
+    // 用 child.task_id 查询设备或业务服务。没有可靠证据时保留未知状态。
+    return nebulabt::Resolution::Unknown;
+};
+auto run = engine.submitGroup(plan, options);
+```
+
+已完成的子任务会跳过，结果中 restored 为 true，没有本进程的 TaskHandle。
+只有执行意图、缺少结果时，默认返回 UNKNOWN_OUTCOME。确认整个子任务完成后返回
+Succeeded，确认失败返回 Failed。仅在整棵子树能安全重跑时返回 Retry。
+多条未决记录必须全部对账后才会启动任务。对账函数可能重复调用，应只查询状态。
+
+下游可用 NebulaCtx::taskId() 加业务动作名作为幂等键。重试沿用原任务 ID，
+attempt 递增。存储失败会停止派发，检查 run.persistenceError()。
+本地文件后端同步写入完整快照，可能增加调度延迟。请使用独立受控目录，
+保留锁文件，不要将敏感参数放入公开目录。任务组不保存实时黑板和外部系统状态。
+详见[恢复示例与限制](GROUP_RECOVERY.md)。
