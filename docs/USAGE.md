@@ -1284,6 +1284,24 @@ studio.write("run.json");
 
 ## M08.1 Live Studio
 
+Linux 应用在主线程创建引擎后开启只读监控，之后照常启动业务程序即可。
+
+```cpp
+nebulabt::Engine engine;
+std::cout << engine.enableStudio() << std::endl;
+```
+
+打开打印的完整链接。默认监听 `127.0.0.1:8765`，一个引擎的所有活动任务共用一个端口。
+链接包含随机会话路径，请勿写入共享日志。示例可直接运行 `./build/dev/studio_host`。
+
+不调用就不会启动监听或监控线程。重复调用返回原链接。端口冲突会抛出
+`std::system_error`，可在程序中捕获后继续业务，或用 `engine.enableStudio(0)` 自动选端口。
+在宿主线程调用 `engine.disableStudio()` 释放端口，引擎析构时也会自动停止。
+嵌入式精简构建可设 `-DNEBULABT_WITH_STUDIO=OFF`。本模式只采样当前活动任务，
+不自动保留已结束的任务、任务组依赖或黑板字段。需要这些数据时使用下方录制接口。
+
+### 可选的 Python 桥接模式
+
 构建工具后，在 Linux 或 macOS 上运行以下命令。实时查看服务使用 Python 3 标准库。
 
 ```sh

@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.16.2-rc.1] - Unreleased
+
+- Add opt-in Linux Engine::enableStudio() with an embedded read-only UI, shared live samples and automatic shutdown. Rebuild C++ consumers after the Engine layout change.
+
+
 ## [1.16.1-rc.1] - Unreleased
 
 - Added a loopback Studio bridge, JSON Lines streaming and opt-in root blackboard fields.

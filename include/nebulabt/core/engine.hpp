@@ -77,6 +77,10 @@ public:
   /// advanceTime() 推进而触发,测试零真实等待。默认真实时钟。
   explicit Engine(std::shared_ptr<VirtualClock> vclock = {});
   ~Engine();
+  /// Start read-only local monitoring and return the private browser URL.
+  /// Call from the host thread. Port 0 selects a free port. Throws on startup failure.
+  std::string enableStudio(uint16_t port = 8765);
+  void disableStudio() noexcept;
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
@@ -231,6 +235,8 @@ private:
                                         const TaskSpec& spec) const;
 
   std::shared_ptr<detail::EngineCore> core_;
+  struct StudioServer;
+  std::shared_ptr<StudioServer> studio_;
 };
 
 } // namespace nebulabt

@@ -1,5 +1,30 @@
 # Live Studio
 
+## Embedded Linux server
+
+Include `<nebulabt/core/engine.hpp>` and `<iostream>`. Start monitoring from the host thread.
+
+```cpp
+nebulabt::Engine engine;
+std::cout << engine.enableStudio() << std::endl;
+```
+
+Open the full URL locally. Treat it as private. For a remote device forward the same
+port with `ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@device` first.
+The example `./build/dev/studio_host` restarts monitoring on Enter and exits on EOF.
+
+The default is 8765. Pass 0 for an ephemeral port or a specific port for a second engine.
+A bind conflict throws std::system_error. Repeated calls reuse the current session.
+Call `engine.disableStudio()` before switching ports. Serialize these calls on the host thread.
+Destruction stops the server. With NEBULABT_WITH_STUDIO=OFF or outside Linux, enabling
+throws std::runtime_error. The CLI and Python bridge are independent of this build option.
+
+Sampling covers active tasks and tree inspection where available. Short tasks can fall
+between samples. Use the recorder below for retained handles, named groups, selected
+blackboard fields and replay across reconnects.
+
+## Optional Python bridge
+
 Build with tools enabled on a POSIX host and install Python 3.9 or later.
 The Python bridge uses only the standard library. No additional runtime
 dependency is required for the C++ recorder or the offline HTML.

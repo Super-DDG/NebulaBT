@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.16.1 LANGUAGES CXX)
+project(nebulabt VERSION 1.16.2 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -223,3 +223,17 @@ install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/nebulabtConfigVersion.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/nebulabt-embed.cmake"
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/nebulabt)
+
+option(NEBULABT_WITH_STUDIO "Embed the Linux read-only Studio server" ON)
+target_sources(nebulabt PRIVATE src/core/studio_server.cpp)
+if(NEBULABT_WITH_STUDIO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tools/studio.html)
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/tools/studio.html" STUDIO_HTML)
+  configure_file(tools/studio_template.hpp.in embedded/studio_template.hpp @ONLY)
+  target_include_directories(nebulabt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/embedded")
+  target_compile_definitions(nebulabt PRIVATE NEBULABT_EMBED_STUDIO)
+endif()
+if(NEBULABT_BUILD_EXAMPLES AND NEBULABT_WITH_STUDIO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(studio_host examples/studio_host.cpp)
+  target_link_libraries(studio_host PRIVATE nebulabt::nebulabt)
+endif()

@@ -85,3 +85,14 @@ The browser has no engine control channel.
 [ADR-011](docs/adr/ADR-011-live-studio.md) separates observation from transport.
 The engine emits one selected frame on a host-owned stream. A separate process
 pushes updates to a local browser using Server-Sent Events.
+
+### Embedded Linux transport
+
+Engine owns one optional read-only loopback HTTP/SSE worker. Startup binds
+synchronously. Shutdown joins the worker before scheduler drain. A random
+session path gates the page and stream. No task commands are accepted.
+Up to eight connections share one recorder. Only writable viewers with no
+pending sample receive the next frame, at most once per 100 ms. Requests
+are limited to 8 KiB and published frames to 1 MiB. Slow writes expire after
+five seconds. Without viewers there is no capture. Reconnection resumes with
+the next sample. The Python bridge remains available for buffered replay.

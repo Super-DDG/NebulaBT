@@ -271,6 +271,7 @@ Engine::Engine(std::shared_ptr<VirtualClock> vclock)
 }
 
 Engine::~Engine() {
+  disableStudio();
   core_->prepareShutdown();
   core_->scheduler.drainAndStop();
 }

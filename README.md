@@ -12,6 +12,11 @@ deduplicate requests or reconcile outcomes.
 
 ## Try Studio
 
+On Linux, call `std::cout << engine.enableStudio() << std::endl;` in your application.
+Open the printed private URL to view all active tasks at the default loopback port 8765.
+Run `./build/dev/studio_host` for a standalone example. No Python or CLI flags required.
+
+
 Try `nebula-live --demo` on a POSIX host with Python 3. Open the printed local URL
 to inspect a real running conveyor tree. [Live guide](docs/STUDIO_LIVE.md).
 

@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.16.1-rc.1. CMake uses the numeric version 1.16.1.
+The current candidate is 1.16.2-rc.1. CMake uses the numeric version 1.16.2.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ The current candidate is 1.16.1-rc.1. CMake uses the numeric version 1.16.1.
 | M07 | 1.15 | Recovery 恢复 | Inject crashes at durable boundaries and surface unknown outcomes |
 | M08 | 1.16 | Diagnostics 观测 | Trace a wait from task to resource to owner |
 | M08.1 | 1.16.1 | Live Studio 实时诊断 | Reconnect and compare allowlisted blackboard values |
+| M08.1.1 | 1.16.2 | Embedded Studio | Start read-only monitoring from Engine on default port 8765 |
 | M09 | 1.17 | Adapters 领域适配 | Run robot, service and game examples without hardware |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |

@@ -71,6 +71,18 @@ C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开�
 
 ## NebulaBT Studio
 
+Linux 应用在主线程创建引擎后开启只读监控，之后照常启动业务程序即可。
+
+```cpp
+nebulabt::Engine engine;
+std::cout << engine.enableStudio() << std::endl;
+```
+
+打开打印的完整链接。默认监听 `127.0.0.1:8765`，一个引擎的所有活动任务共用一个端口。
+链接包含随机会话路径，请勿写入共享日志。示例可直接运行 `./build/dev/studio_host`。
+
+以下为可选的 Python 演示和离线模式。
+
 运行 `nebula-live --demo`，打开终端打印的本地网址即可观察实时黑板。
 也可执行 `nebula studio board.html --sample` 生成离线示例。[实时接入指南](docs/USAGE.md#m081-live-studio)
 
