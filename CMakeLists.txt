@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.17.3 LANGUAGES CXX)
+project(nebulabt VERSION 1.17.4 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -187,6 +187,11 @@ else()
 endif()
 
 if(NEBULABT_BUILD_EXAMPLES)
+  add_executable(embedded_board examples/embedded_board.cpp)
+  target_link_libraries(embedded_board PRIVATE nebulabt::nebulabt)
+  if(NEBULABT_BUILD_TESTS)
+    add_test(NAME embedded_board COMMAND embedded_board)
+  endif()
   add_executable(adapter_plugin examples/adapter_plugin.cpp)
   target_link_libraries(adapter_plugin PRIVATE nebulabt::nebulabt)
   if(NEBULABT_BUILD_TESTS)

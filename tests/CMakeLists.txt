@@ -119,3 +119,8 @@ add_executable(nebulabt_game test_game.cpp)
 target_link_libraries(nebulabt_game PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_game COMMAND nebulabt_game)
 set_tests_properties(nebulabt_game PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_board_io test_embedded.cpp)
+target_link_libraries(nebulabt_board_io PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_board_io COMMAND nebulabt_board_io)
+set_tests_properties(nebulabt_board_io PROPERTIES TIMEOUT 30)

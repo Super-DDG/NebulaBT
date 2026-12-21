@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.17.3-rc.1. CMake uses the numeric version 1.17.3.
+The current candidate is 1.17.4-rc.1. CMake uses the numeric version 1.17.4.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -27,6 +27,7 @@ The current candidate is 1.17.3-rc.1. CMake uses the numeric version 1.17.3.
 | M09.2 | 1.17.1 | ROS 2 services and publishers | Verify a Jazzy service → blackboard → topic loopback and isolated cancellation |
 | M09.3 | 1.17.2 | Cloud services | Deliver an HTTP receipt to MQTT with bounded retries, POST keys and cancellation |
 | M09.4 | 1.17.3 | Game loop | Bound frame dispatch, scale game time and run 1,000 NPC trees at three cadences |
+| M09.5 | 1.17.4 | Embedded Linux | Inject GPIO, UART and classic CAN drivers and run AArch64 binaries under QEMU |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
 | M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |

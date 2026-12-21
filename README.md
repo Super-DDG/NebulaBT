@@ -250,6 +250,8 @@ Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.i
 
 [Game loop](docs/GAME_LOOP.md) drives NPC trees with scaled game time and bounded frame dispatch. Try the [1,000 NPC benchmark](benchmarks/bench_game.cpp).
 
+[Embedded Linux](docs/EMBEDDED.md) binds GPIO, UART and classic CAN callbacks to a bounded external loop. Try the [simulated board](examples/embedded_board.cpp).
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
@@ -272,7 +274,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 26 CTest cases for unit tests, concurrency
+The default configuration registers 28 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

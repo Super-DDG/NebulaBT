@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.17.4-rc.1] - Unreleased
+
+- M09.5 adds nonblocking board callbacks for GPIO, UART and classic CAN, optional engine count limits and an AArch64 Linux cross-build with QEMU tests.
+
 ## [1.17.3-rc.1] - Unreleased
 
 - M09.4 adds bounded external frame dispatch, game-time waits, pause and fractional time scaling. Manual polling rejects recursive execution. Rebuild consumers using Scheduler directly because its layout changed.
