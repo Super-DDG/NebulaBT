@@ -53,6 +53,7 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   // 插桩,TSan/ASan 不可见;并发压测实证(Ok 任务偶发 FAILED)
   std::mutex create_mu;
   std::set<std::string> registered_actions; // guarded by create_mu
+  std::map<std::string, AdapterInfo> adapters; // guarded by create_mu
   std::unordered_map<std::string, std::shared_ptr<TaskContext>> active;
   std::vector<std::shared_ptr<const PackEntry>> packs;  // mu 保护
   Canary canary;                 // mu 保护

@@ -16,6 +16,7 @@
 #include "nebulabt/core/task.hpp"
 #include "nebulabt/core/task_group.hpp"
 #include "nebulabt/sdk/action.hpp"
+#include "nebulabt/sdk/adapter.hpp"
 #include <functional>
 #include <map>
 #include <memory>
@@ -90,6 +91,11 @@ public:
 
   /// Register an XML node tag and its runtime port declarations before loading trees.
   void registerAction(const std::string& registrationId, NebulaActionPtr action);
+  /// Register a complete instance before loading trees. Tags are <instance>_<local name>.
+  /// Empty instance defaults to plugin.id. Failure leaves the node registry unchanged.
+  AdapterInfo installAdapter(const AdapterPlugin& plugin, std::string instance = {});
+  /// Ordered by instance name.
+  std::vector<AdapterInfo> adapters() const;
 
   /// Run blocking work off the scheduler. A positive deadline includes queue time.
   void registerBlockingAction(const std::string& name, std::shared_ptr<Executor> executor,

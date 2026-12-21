@@ -96,3 +96,13 @@ pending sample receive the next frame, at most once per 100 ms. Requests
 are limited to 8 KiB and published frames to 1 MiB. Slow writes expire after
 five seconds. Without viewers there is no capture. Reconnection resumes with
 the next sample. The Python bridge remains available for buffered replay.
+
+## Adapter registration (M09.1)
+
+The host links trusted adapters and injects their clients and executors.
+Engine stages actions and port descriptions outside the creation mutex.
+Under that mutex it checks instance and factory names, publishes the batch
+through BridgeNode and records the Studio action tags. Registration failures
+remove the batch before releasing the mutex. Plugin callbacks can run even
+when a competing installation wins, so keep binding free of external effects.
+See [adapter lifetime and examples](docs/ADAPTERS.md).

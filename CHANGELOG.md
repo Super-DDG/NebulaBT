@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.17.0-rc.1] - Unreleased
+
+- M09.1 adds named in-process adapters with atomic node registration, executor integration and opt-in Studio port discovery. Rebuild hosts and plugins with the updated SDK.
+
 ## [1.16.4-rc.1] - Unreleased
 
 - Studio M08.5 adds sampled wait-cycle and attempt-rate diagnostics, task timelines, baseline comparisons and JSON reports.

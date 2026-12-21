@@ -104,3 +104,8 @@ set_tests_properties(nebulabt_studio PROPERTIES TIMEOUT 45)
 # End-to-end consumer invoked by studio_workspace.py with a generated fixture.
 add_executable(nebulabt_studio_group studio_group.cpp)
 target_link_libraries(nebulabt_studio_group PRIVATE nebulabt::nebulabt)
+
+add_executable(nebulabt_adapter test_adapter.cpp)
+target_link_libraries(nebulabt_adapter PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_adapter COMMAND nebulabt_adapter)
+set_tests_properties(nebulabt_adapter PROPERTIES TIMEOUT 30)

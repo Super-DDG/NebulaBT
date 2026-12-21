@@ -240,6 +240,10 @@ replies. Check timestamped state for freshness before starting an operation.
 queue aging, earliest deadlines and sequential lease changes. The default remains strict
 priority reservation. Inspect owners and waiters with `engine.resourceSnapshot()`.
 
+## Adapter plugins
+
+Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.installAdapter(plugin, "Front")`. The [dual sensor example](examples/adapter_plugin.cpp) runs without hardware.
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
@@ -262,7 +266,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 22 CTest cases for unit tests, concurrency
+The default configuration registers 24 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

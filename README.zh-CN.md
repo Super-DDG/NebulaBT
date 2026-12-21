@@ -121,6 +121,10 @@ std::cout << engine.enableStudio() << std::endl;
 [资源调度指南](docs/USAGE.md#m04-scheduling)介绍读共享、容量配额、优先级老化和阶段切换。
 使用 `engine.resourceSnapshot()` 检查资源占用和队列。默认保留原有的严格预约策略。
 
+## 如何复用设备或服务节点？
+
+用 [适配器 SDK](docs/ADAPTERS.md) 为同一插件安装多个实例。[双传感器示例](examples/adapter_plugin.cpp) 无需硬件即可运行。
+
 ## 阻塞调用怎么处理？
 
 使用 [registerBlockingAction](docs/USAGE.md#m03-executors) 将可能阻塞的操作交给有界线程池。
@@ -140,7 +144,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 22 项 CTest，涵盖单测、并发压测、
+默认配置注册 24 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

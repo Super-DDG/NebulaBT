@@ -211,13 +211,28 @@ private:
 };
 } // namespace detail
 
+namespace {
+NebulaActionPtr makeBlockingAction(std::shared_ptr<Executor> executor, BlockingWork work,
+                                   BT::PortsList ports, std::chrono::milliseconds deadline) {
+  if (!executor || !work || deadline.count() < 0)
+    throw std::invalid_argument("invalid blocking action configuration");
+  return std::make_shared<detail::BlockingAction>(std::move(executor), std::move(work),
+                                                  std::move(ports), deadline);
+}
+} // namespace
+
+void AdapterBuilder::blocking(std::string name, std::shared_ptr<Executor> executor,
+                              BlockingWork work, BT::PortsList ports,
+                              std::chrono::milliseconds deadline) {
+  action(std::move(name),
+         makeBlockingAction(std::move(executor), std::move(work), std::move(ports), deadline));
+}
+
 void Engine::registerBlockingAction(const std::string& name, std::shared_ptr<Executor> executor,
                                     BlockingWork work, BT::PortsList ports,
                                     std::chrono::milliseconds deadline) {
-  if (!executor || !work || deadline.count() < 0)
-    throw std::invalid_argument("invalid blocking action configuration");
-  registerAction(name, std::make_shared<detail::BlockingAction>(
-                           std::move(executor), std::move(work), std::move(ports), deadline));
+  registerAction(
+      name, makeBlockingAction(std::move(executor), std::move(work), std::move(ports), deadline));
 }
 
 void Engine::setSlowActionThreshold(std::chrono::milliseconds threshold) {

@@ -25,9 +25,12 @@ int main() {
   engine.registerBlockingAction("Background", pool, [](const nebulabt::WorkContext&) {
     return nebulabt::WorkResult{};
   });
+  engine.installAdapter({"Example", "1", [pool](nebulabt::AdapterBuilder& b) {
+    b.blocking("Ping", pool, [](const nebulabt::WorkContext&) { return nebulabt::WorkResult{}; });
+  }});
   auto task = engine.submitFromText(R"(
     <root BTCPP_format="4"><BehaviorTree ID="smoke">
-      <Sequence><Sleep msec="10"/><Background/></Sequence>
+      <Sequence><Sleep msec="10"/><Background/><Example_Ping/></Sequence>
     </BehaviorTree></root>)", spec);
   if (!task || task.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) {
     return 1;

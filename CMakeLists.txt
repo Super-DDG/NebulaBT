@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.16.4 LANGUAGES CXX)
+project(nebulabt VERSION 1.17.0 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -97,6 +97,7 @@ add_library(nebulabt
   src/core/schema.cpp
   src/core/engine.cpp
   src/core/executor.cpp
+  src/core/adapter.cpp
   src/core/engine_core.cpp
   src/core/journal_host.cpp
   src/core/compensation.cpp
@@ -176,6 +177,11 @@ else()
 endif()
 
 if(NEBULABT_BUILD_EXAMPLES)
+  add_executable(adapter_plugin examples/adapter_plugin.cpp)
+  target_link_libraries(adapter_plugin PRIVATE nebulabt::nebulabt)
+  if(NEBULABT_BUILD_TESTS)
+    add_test(NAME adapter_plugin COMMAND adapter_plugin)
+  endif()
   add_subdirectory(examples/hello_tree)
   add_subdirectory(examples/robot_delivery)
   add_subdirectory(examples/game_npc)
