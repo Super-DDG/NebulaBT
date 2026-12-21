@@ -195,7 +195,7 @@ jobs:
         run: |
           cmake --preset dev
           units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp examples/adapter_plugin.cpp tools/studio.cpp tests/test_{lifecycle,executor,adapter,ros2,resource_policy,events,task_group,group_recovery,studio}.cpp)
-          clang-format-18 --dry-run --Werror include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
+          clang-format-18 --dry-run --Werror include/nebulabt/adapters/cloud.hpp examples/cloud/main.cpp include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"
 
   ros2-jazzy:
@@ -216,3 +216,24 @@ jobs:
           cmake -S examples/ros2 -B loopback -DCMAKE_PREFIX_PATH=/tmp/nebulabt
           cmake --build loopback -j 2
           ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ctest --test-dir loopback --repeat until-fail:5 -V
+
+  cloud-loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test installed cloud adapter with HTTP and MQTT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev
+          python -m pip install amqtt==0.12.2
+          cmake -S . -B build -DNEBULABT_BUILD_TESTS=OFF -DNEBULABT_BUILD_EXAMPLES=OFF \
+            -DNEBULABT_BUILD_TOOLS=OFF -DNEBULABT_BUILD_BENCH=OFF
+          cmake --build build -j 3
+          cmake --install build --prefix /tmp/nebulabt
+          cmake -S examples/cloud -B cloud-test -DCMAKE_PREFIX_PATH=/tmp/nebulabt
+          cmake --build cloud-test
+          ctest --test-dir cloud-test --repeat until-fail:5 --output-on-failure

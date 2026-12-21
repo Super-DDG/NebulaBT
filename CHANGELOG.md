@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.17.2-rc.1] - Unreleased
+
+- M09.3 adds optional libcurl actions for bounded HTTP GET/POST, keyed POST retries and single-attempt MQTT QoS 0 publication. The installed-SDK test checks an independent subscriber and in-flight cancellation.
+
 ## [1.17.1-rc.1] - Unreleased
 
 - M09.2 adds optional ROS 2 service and topic publishing adapters, per-request cleanup and an installed-SDK Jazzy loopback test.

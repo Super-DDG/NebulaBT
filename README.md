@@ -246,6 +246,8 @@ Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.i
 
 [ROS 2 integration](docs/ROS2.md) connects a host-owned service client and publisher without adding ROS dependencies to the runtime. See the [Jazzy loopback](examples/ros2/main.cpp).
 
+[Cloud adapters](docs/CLOUD.md) use optional libcurl for HTTP GET/POST and MQTT publication. Run the [loopback](examples/cloud) to verify retry limits, idempotency keys and cancellation.
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation

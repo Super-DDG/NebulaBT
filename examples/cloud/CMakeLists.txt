@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.16)
+project(nebulabt_cloud LANGUAGES CXX)
+find_package(nebulabt 1.17.2 CONFIG REQUIRED)
+find_package(CURL 7.71 REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_executable(cloud_loopback main.cpp)
+target_link_libraries(cloud_loopback PRIVATE nebulabt::nebulabt CURL::libcurl)
+enable_testing()
+add_test(NAME cloud_loopback COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/loopback.py $<TARGET_FILE:cloud_loopback>)
+set_tests_properties(cloud_loopback PROPERTIES TIMEOUT 30)

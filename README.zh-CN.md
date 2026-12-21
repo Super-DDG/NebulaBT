@@ -127,6 +127,8 @@ std::cout << engine.enableStudio() << std::endl;
 
 [ROS 2 适配器](docs/ROS2.md) 复用宿主的服务客户端和话题发布器，核心库无需安装 ROS。参见 [Jazzy 回环示例](examples/ros2/main.cpp)。
 
+[云端适配器](docs/CLOUD.md) 使用可选的 libcurl 接入 HTTP 和 MQTT。[订单回环示例](examples/cloud) 验证重试上限、幂等键、消息收取和取消。
+
 ## 阻塞调用怎么处理？
 
 使用 [registerBlockingAction](docs/USAGE.md#m03-executors) 将可能阻塞的操作交给有界线程池。
