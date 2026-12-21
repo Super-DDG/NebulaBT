@@ -36,14 +36,20 @@ jobs:
       - name: Test
         run: cd build && ctest --output-on-failure
 
+      - uses: actions/setup-python@v5
+        if: matrix.compiler == 'gcc-12'
+        with:
+          python-version: "3.12"
+
       - name: Studio browser smoke test
         if: matrix.compiler == 'gcc-12'
         run: |
-          python3 -m pip install playwright==1.55.0
+          python3 -m pip install playwright==1.55.0 asyncssh==2.25.0
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_browser.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_live.py build/tools/nebula
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_native.py build/studio_host
           STUDIO_CHROMIUM="$(command -v google-chrome)" python3 tests/studio_standalone.py build/studio_host
+          python3 tests/studio_ssh.py build/studio_host
 
       - name: Test installed package
         run: |

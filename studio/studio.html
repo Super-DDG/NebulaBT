@@ -815,12 +815,21 @@
         $('freeze').hidden = editing;
         $('open').hidden = $('watch').hidden = true;
         stream = new EventSource('events');
+        stream.addEventListener('invalid', () => {
+          stream.close();
+          connection = '会话无效，请重新连接';
+          liveStatus();
+        });
+        stream.addEventListener('unavailable', () => {
+          connection = '连接失败，请检查设备和 SSH 配置';
+          liveStatus();
+        });
         stream.onopen = () => {
-          connection = lastFrame ? '已连接' : '等待新帧';
+          connection = '等待新帧';
           liveStatus();
         };
         stream.onerror = () => {
-          connection = '正在重连';
+          if (!connection.startsWith('连接失败')) connection = '正在重连';
           if (stream.readyState === EventSource.CLOSED) setTimeout(() => connect(true), 1000);
           liveStatus();
         };

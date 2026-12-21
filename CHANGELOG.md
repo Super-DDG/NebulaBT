@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## Studio M08.1.3 - Unreleased
+
+- Connect via OpenSSH on POSIX workstations. Keep engine URLs out of viewer history and retain manual forwarding.
+
 ## [1.16.3-rc.1] - Unreleased
 
 - Separate Studio into a portable workstation directory. Add a telemetry-only Linux build and independent browser sessions for SSH-forwarded devices.

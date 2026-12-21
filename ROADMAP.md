@@ -17,6 +17,7 @@ The current candidate is 1.16.3-rc.1. CMake uses the numeric version 1.16.3.
 | M08.1 | 1.16.1 | Live Studio 实时诊断 | Reconnect and compare allowlisted blackboard values |
 | M08.1.1 | 1.16.2 | Embedded Studio | Start read-only monitoring from Engine on default port 8765 |
 | M08.1.2 | 1.16.3 | Standalone Studio | Connect from a separate workstation |
+| M08.1.3 | Studio | Device connections | Connect to an SSH alias or user@host without a manual tunnel |
 | M09 | 1.17 | Adapters 领域适配 | Run robot, service and game examples without hardware |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |

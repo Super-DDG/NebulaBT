@@ -1,5 +1,8 @@
 """Local Studio workstation. Requires Python 3.9+, no runtime installation."""
+
 import http.client
+import json
+from connections import Device, Sessions, upstream
 import re
 import secrets
 import threading
@@ -7,13 +10,18 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sessions = Sessions()
 HERE = Path(__file__).resolve().parent
 ROOT = "/" + secrets.token_hex(24) + "/"
 HOME = (HERE / "index.html").read_bytes()
 OFFLINE = (HERE / "studio.html").read_bytes()
-VIEW = (HERE / "studio.html").read_text(encoding="utf-8").replace(
-    "<body>", '<body data-live="1">', 1
-).replace("default-src 'none';", "default-src 'none'; connect-src 'self';", 1).encode()
+VIEW = (
+    (HERE / "studio.html")
+    .read_text(encoding="utf-8")
+    .replace("<body>", '<body data-live="1">', 1)
+    .replace("default-src 'none';", "default-src 'none'; connect-src 'self';", 1)
+    .encode()
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -32,49 +40,76 @@ class Handler(BaseHTTPRequestHandler):
         if body is not None:
             self.wfile.write(body)
 
-    def do_GET(self):
+    def route(self):
         authority = "127.0.0.1:" + str(self.server.server_port)
-        if (self.headers.get("Host") != authority or
-                self.headers.get("Origin", "http://" + authority) != "http://" + authority or
-                not self.path.startswith(ROOT)):
+        origin = "http://" + authority
+        if (
+            self.headers.get("Host") != authority
+            or self.headers.get("Origin", origin if self.command == "GET" else "")
+            != origin
+            or not self.path.startswith(ROOT)
+        ):
+            return None
+        return self.path[len(ROOT) :]
+
+    def do_POST(self):
+        if (
+            self.route() != "connect"
+            or self.headers.get_content_type() != "application/json"
+        ):
             return self.send_error(404)
-        route = self.path[len(ROOT):]
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 1024:
+                raise ValueError
+            self.connection.settimeout(5)
+            device = Device.parse(json.loads(self.rfile.read(size)))
+            ticket = sessions.create(device)
+        except (ValueError, RecursionError):
+            return self.send_error(400)
+        except OverflowError:
+            return self.send_error(429)
+        self.reply("text/plain", ticket.encode())
+
+    def do_GET(self):
+        route = self.route()
+        if route is None:
+            return self.send_error(404)
         if route == "offline":
             return self.reply("text/html", OFFLINE)
         if not route:
             return self.reply("text/html", HOME)
-        match = re.fullmatch(r"([0-9]{1,5})/([0-9]{1,5})/([0-9a-f]{48})/(events)?", route)
+        match = re.fullmatch(r"([0-9a-f]{48})/(events)?", route)
         if not match:
             return self.send_error(404)
-        local, remote, token, events = match.groups()
-        if not all(0 < int(p) <= 65535 for p in (local, remote)):
-            return self.send_error(400)
+        ticket, events = match.groups()
+        device = sessions.lookup(ticket)
+        if not device:
+            return self.send_error(404)
         if not events:
             return self.reply("text/html", VIEW)
-
-        # An SSH forward may use a different local port on the workstation.
-        # Never follow redirects or connect to arbitrary user-provided hosts.
-        upstream = http.client.HTTPConnection("127.0.0.1", int(local), timeout=6)
-        started = False
+        self.connection.settimeout(5)
+        self.reply("text/event-stream")
         try:
-            upstream.request("GET", "/" + token + "/events",
-                             headers={"Host": "127.0.0.1:" + remote})
-            response = upstream.getresponse()
-            if response.status != 200 or response.headers.get_content_type() != "text/event-stream":
-                return self.send_error(502)
-            self.reply("text/event-stream")
-            started = True
-            self.connection.settimeout(5)
-            while True:
-                line = response.readline(1024 * 1024 + 32)
-                if not line or not line.endswith(b"\n"):
+            with upstream(device) as response:
+                if (
+                    response.status != 200
+                    or response.headers.get_content_type() != "text/event-stream"
+                ):
+                    self.wfile.write(b"event: invalid\ndata: session\n\n")
                     return
-                self.wfile.write(line)
+                while True:
+                    line = response.readline(1024 * 1024 + 32)
+                    if not line or not line.endswith(b"\n"):
+                        return
+                    self.wfile.write(line)
+                    if line.startswith(b"id: "):
+                        sessions.lookup(ticket)
         except (OSError, http.client.HTTPException):
-            if not started:
-                self.send_error(502)
-        finally:
-            upstream.close()
+            try:
+                self.wfile.write(b"retry: 5000\nevent: unavailable\ndata: retry\n\n")
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

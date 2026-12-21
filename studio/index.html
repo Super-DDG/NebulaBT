@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>NebulaBT Studio · 设备连接</title>
 <style>
 *{box-sizing:border-box}
@@ -23,16 +23,19 @@ a{color:#5ce2bf;text-decoration:none}
 <h1>连接运行中的设备</h1>
 <p>每台设备在独立标签页打开。关闭监控页面不会停止任务。</p>
 <section>
+<label>设备地址或 SSH 别名（本机留空）
+<input id="host" autocomplete="off" maxlength="255" placeholder="robot@192.168.1.101 或 robot-01"></label>
 <label>引擎会话链接
 <input id="url" type="password" autocomplete="off" placeholder="粘贴 engine.enableStudio() 返回的完整链接"></label>
-<label>本机转发端口（可选）
+<label>手动转发端口（可选，仅本机模式）
 <input id="port" type="number" min="1" max="65535" placeholder="默认使用链接中的端口"></label>
 <button id="connect">打开实时监控 ↗</button>
 <a href="offline" target="_blank" rel="noopener">离线编辑与回放 ↗</a>
 <div id="message" role="alert"></div>
 </section>
 <details><summary>如何连接远程设备？</summary>
-<p>在工作站建立 SSH 隧道。将 user@device 替换为设备账号和地址。</p>
+<p>Linux / macOS 工作站请先配置 OpenSSH，并确认能以密钥登录设备。填入设备地址和原始会话链接，Studio 将自动连接。引擎端口从链接读取，默认 8765。</p>
+<p>Windows 或需要手动转发时，设备地址留空，在终端运行以下命令。</p>
 <code>ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 user@device</code>
 <p>粘贴设备打印的原始链接，转发端口填 18765。连接第二台设备时请使用不同的本机端口。</p>
 </details>
@@ -40,17 +43,40 @@ a{color:#5ce2bf;text-decoration:none}
 <script>
 const input = document.querySelector('#url');
 const port = document.querySelector('#port');
-document.querySelector('#connect').onclick = () => {
-  const parts = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})\/([a-f0-9]{48})\/$/.exec(input.value.trim());
+const host = document.querySelector('#host');
+const button = document.querySelector('#connect');
+host.oninput = () => { port.disabled = Boolean(host.value.trim()); };
+button.onclick = async () => {
   const message = document.querySelector('#message');
-  if (!parts || +parts[1] > 65535 || !port.checkValidity()) {
-    message.textContent = '请检查会话链接和端口。远程设备请先建立 SSH 隧道。';
+  const url = input.value.trim();
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/[a-f0-9]{48}\/$/.test(url) || !port.checkValidity()) {
+    message.textContent = '请检查会话链接和端口。';
     return;
   }
-  const local = Number(port.value || parts[1]);
-  window.open(local + '/' + parts[1] + '/' + parts[2] + '/', '_blank', 'noopener');
-  input.value = '';
-  message.textContent = '';
+  const viewer = window.open('about:blank', '_blank');
+  if (!viewer) {
+    message.textContent = '请允许本机 Studio 打开新标签页。';
+    return;
+  }
+  viewer.opener = null;
+  button.disabled = true;
+  try {
+    const result = await fetch('connect', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url, host: host.value.trim(), local: port.disabled ? '' : port.value})
+    });
+    if (!result.ok) throw new Error(result.status === 429 ? '会话已满，请关闭不用的页面并重启 Studio。' : '请检查设备地址、会话链接和端口。');
+    const ticket = await result.text();
+    viewer.location.replace(new URL(ticket + '/', location.href).href);
+    input.value = '';
+    message.textContent = '';
+  } catch (error) {
+    viewer.close();
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 };
 </script>
 </html>
