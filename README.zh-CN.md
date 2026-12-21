@@ -125,6 +125,8 @@ std::cout << engine.enableStudio() << std::endl;
 
 用 [适配器 SDK](docs/ADAPTERS.md) 为同一插件安装多个实例。[双传感器示例](examples/adapter_plugin.cpp) 无需硬件即可运行。
 
+[ROS 2 适配器](docs/ROS2.md) 复用宿主的服务客户端和话题发布器，核心库无需安装 ROS。参见 [Jazzy 回环示例](examples/ros2/main.cpp)。
+
 ## 阻塞调用怎么处理？
 
 使用 [registerBlockingAction](docs/USAGE.md#m03-executors) 将可能阻塞的操作交给有界线程池。
@@ -144,7 +146,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 24 项 CTest，涵盖单测、并发压测、
+默认配置注册 25 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

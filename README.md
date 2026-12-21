@@ -244,6 +244,8 @@ priority reservation. Inspect owners and waiters with `engine.resourceSnapshot()
 
 Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.installAdapter(plugin, "Front")`. The [dual sensor example](examples/adapter_plugin.cpp) runs without hardware.
 
+[ROS 2 integration](docs/ROS2.md) connects a host-owned service client and publisher without adding ROS dependencies to the runtime. See the [Jazzy loopback](examples/ros2/main.cpp).
+
 ## Blocking I/O
 
 Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
@@ -266,7 +268,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 24 CTest cases for unit tests, concurrency
+The default configuration registers 25 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline

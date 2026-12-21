@@ -194,6 +194,25 @@ jobs:
         shell: bash
         run: |
           cmake --preset dev
-          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp examples/adapter_plugin.cpp tools/studio.cpp tests/test_{lifecycle,executor,adapter,resource_policy,events,task_group,group_recovery,studio}.cpp)
-          clang-format-18 --dry-run --Werror include/nebulabt/sdk/adapter.hpp "${units[@]}"
+          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp examples/adapter_plugin.cpp tools/studio.cpp tests/test_{lifecycle,executor,adapter,ros2,resource_policy,events,task_group,group_recovery,studio}.cpp)
+          clang-format-18 --dry-run --Werror include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"
+
+  ros2-jazzy:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone SDK and run ROS service-to-topic loopback
+        shell: bash
+        run: |
+          set -eo pipefail
+          cmake -S . -B build -DNEBULABT_BUILD_TESTS=OFF -DNEBULABT_BUILD_EXAMPLES=OFF \
+            -DNEBULABT_BUILD_TOOLS=OFF -DNEBULABT_BUILD_BENCH=OFF
+          cmake --build build -j 3
+          cmake --install build --prefix /tmp/nebulabt
+          source /opt/ros/jazzy/setup.bash
+          cmake -S examples/ros2 -B loopback -DCMAKE_PREFIX_PATH=/tmp/nebulabt
+          cmake --build loopback -j 2
+          ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ctest --test-dir loopback -V

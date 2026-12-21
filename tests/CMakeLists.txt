@@ -109,3 +109,8 @@ add_executable(nebulabt_adapter test_adapter.cpp)
 target_link_libraries(nebulabt_adapter PRIVATE nebulabt::nebulabt)
 add_test(NAME nebulabt_adapter COMMAND nebulabt_adapter)
 set_tests_properties(nebulabt_adapter PROPERTIES TIMEOUT 30)
+
+add_executable(nebulabt_ros2 test_ros2.cpp)
+target_link_libraries(nebulabt_ros2 PRIVATE nebulabt::nebulabt)
+add_test(NAME nebulabt_ros2 COMMAND nebulabt_ros2)
+set_tests_properties(nebulabt_ros2 PROPERTIES TIMEOUT 30)

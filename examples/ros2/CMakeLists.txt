@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+project(nebulabt_ros2_loopback LANGUAGES C CXX)
+find_package(nebulabt 1.17.1 CONFIG REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+add_executable(ros2_loopback main.cpp)
+target_compile_features(ros2_loopback PRIVATE cxx_std_17)
+target_link_libraries(ros2_loopback PRIVATE nebulabt::nebulabt rclcpp::rclcpp
+  ${std_msgs_TARGETS} ${std_srvs_TARGETS})
+enable_testing()
+add_test(NAME ros2_loopback COMMAND ros2_loopback)
+set_tests_properties(ros2_loopback PROPERTIES TIMEOUT 30)
