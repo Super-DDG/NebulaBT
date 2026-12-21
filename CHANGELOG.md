@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.14.0-rc.1] - Unreleased
+
+- Added TaskGroup and Engine::submitGroup for dependency-ordered XML tasks.
+- Added bounded admission, fail-fast and independent-branch policies, group cancellation,
+  join and per-child results. Existing single-task callbacks remain available.
+
 ## [1.13.0-rc.1] - Unreleased
 
 - Added ordered event cursors, bounded retention, gap detection and state freshness.

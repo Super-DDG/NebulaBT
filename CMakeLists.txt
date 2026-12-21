@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.13.0 LANGUAGES CXX)
+project(nebulabt VERSION 1.14.0 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -104,6 +104,7 @@ add_library(nebulabt
   src/core/resource_queue.cpp
   src/core/resource_policy.cpp
   src/core/events.cpp
+  src/core/task_group.cpp
   src/core/signals.cpp
   src/core/bridge_node.cpp
   src/core/node_stats.cpp

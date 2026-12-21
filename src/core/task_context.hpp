@@ -63,6 +63,7 @@ struct TaskContext {
 #endif
   std::shared_ptr<FailureLog> failures = std::make_shared<FailureLog>();
   std::atomic<TaskState> state{TaskState::Queued};
+  std::function<void(TaskState)> joined;  // One-shot group continuation on the scheduler.
   std::atomic<bool> finished{false};  // Finalization has won, including cleanup.
   std::atomic<bool> wake_pending{false};
   std::atomic<bool> cancel_pending{false};

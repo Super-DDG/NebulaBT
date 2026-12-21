@@ -175,6 +175,6 @@ jobs:
         shell: bash
         run: |
           cmake --preset dev
-          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,resource_queue,resource_policy,events}.cpp tests/test_{lifecycle,executor,resource_policy,events}.cpp)
+          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,resource_queue,resource_policy,events,task_group}.cpp tests/test_{lifecycle,executor,resource_policy,events,task_group}.cpp)
           clang-format-18 --dry-run --Werror "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"

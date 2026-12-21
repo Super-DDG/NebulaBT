@@ -60,3 +60,9 @@ The implementation in src/core/events.cpp serializes stream updates, cursor read
 and wait registration under EngineCore::mu. A coalesced scheduler job snapshots
 waiting tasks and requests ticks outside the lock. Blackboard output and journal
 writes likewise occur after unlocking. Each wake may revisit all event waiters.
+
+## Task groups
+
+[ADR-008](docs/adr/ADR-008-task-groups.md) describes graph validation and
+scheduler ownership. A group holds no resource lease. Every admitted child
+passes through the same admission and cleanup path as an individual tree.

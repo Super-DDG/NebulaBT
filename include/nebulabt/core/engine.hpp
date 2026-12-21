@@ -14,6 +14,7 @@
 #include "nebulabt/core/executor.hpp"
 #include "nebulabt/core/pack.hpp"
 #include "nebulabt/core/task.hpp"
+#include "nebulabt/core/task_group.hpp"
 #include "nebulabt/sdk/action.hpp"
 #include <functional>
 #include <map>
@@ -93,6 +94,7 @@ public:
 
   /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
+  TaskGroupHandle submitGroup(TaskGroup group);
   /// Submit a tree from an XML file.
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec = {});
 
@@ -212,9 +214,12 @@ public:
                    WatchdogCallback cb = {});
 
 private:
-  TaskHandle submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
+  friend struct detail::GroupRun;
+  static TaskHandle submitTree(const std::shared_ptr<detail::EngineCore>& core_,
+                        std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                         const std::string& packName = {},
-                        const std::string& packVersion = {}, bool fromFile = false);
+                        const std::string& packVersion = {}, bool fromFile = false,
+                        std::function<void(TaskState)> joined = {});
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec,
                             const std::string& packName,
                             const std::string& packVersion);

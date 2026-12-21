@@ -1,4 +1,5 @@
 #include "engine_core.hpp"
+#include <utility>
 
 #include <behaviortree_cpp/basic_types.h>
 #include <cstdio>
@@ -362,6 +363,9 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
   ctx->wait_cv.notify_all();
   if (notify) notify();
   dispatchResourceQueue();
+
+  // Release the group continuation before invoking it. It may admit successors.
+  if (auto joined = std::exchange(ctx->joined, {})) joined(st);
 
   Engine::FinishedCallback cb;
   {

@@ -32,5 +32,8 @@ int main() {
   }
   if (!engine.activeTasks().empty() || task.snapshot().at("outcome_code") != "SUCCESS") return 2;
   if (engine.resourceSnapshot()["resources"]["io"]["used_units"] != 0) return 4;
+  const auto xml = R"(<root BTCPP_format="4"><BehaviorTree ID="child"><AlwaysSuccess/></BehaviorTree></root>)";
+  auto group = engine.submitGroup({{{"first", xml}, {"second", xml, {"first"}}}});
+  if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

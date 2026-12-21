@@ -306,7 +306,7 @@ TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
     return TaskHandle("validation failed (" + std::to_string(errors.size()) +
                       " error(s), first: " + errors.front() + ")");
   }
-  return submitTree(std::move(tree), std::move(spec));
+  return submitTree(core_, std::move(tree), std::move(spec));
 }
 
 TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec) {
@@ -334,7 +334,7 @@ TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec,
     return TaskHandle("validation failed (" + std::to_string(errors.size()) +
                       " error(s), first: " + errors.front() + ")");
   }
-  return submitTree(std::move(tree), std::move(spec), packName, packVersion, true);
+  return submitTree(core_, std::move(tree), std::move(spec), packName, packVersion, true);
 }
 
 std::vector<Engine::TaskTypeInfo> Engine::loadedTaskTypes() const {
@@ -624,9 +624,11 @@ void Engine::setWatchdog(std::chrono::milliseconds interval,
   core_->watchdog_cb = std::move(cb);
 }
 
-TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
+TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
+                              std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
-                              const std::string& packVersion, bool fromFile) {
+                              const std::string& packVersion, bool fromFile,
+                              std::function<void(TaskState)> joined) {
   std::optional<std::pair<std::string, size_t>> inheritedInfo;
   if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
   if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
@@ -661,6 +663,7 @@ TaskHandle Engine::submitTree(std::shared_ptr<BT::Tree> tree, TaskSpec spec,
   }
   detail::injectSlots(*tree, spec, defs);
   auto ctx = std::make_shared<detail::TaskContext>();
+  ctx->joined = std::move(joined);
   ctx->task_id = spec.task_id;
   ctx->task_type = spec.task_type;
   if (inheritedInfo) {

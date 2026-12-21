@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.13.0-rc.1. CMake uses the numeric version 1.13.0.
+The current candidate is 1.14.0-rc.1. CMake uses the numeric version 1.14.0.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -46,3 +46,9 @@ the late worker. See [execution contracts](docs/EXECUTORS.md).
 Issue the same command twice. Deliver the old reply and a notification carrying
 the new ID. Only a typed acknowledgement for the new command may finish the wait.
 Also cover early replies, discarded history, independent readers and TTL expiry.
+
+## M06 regression covered by tests/test_task_group.cpp
+
+Reject a disconnected cycle before admitting even a valid root. Join a diamond
+only after both branches succeed. Cancel running and resource-queued children
+and verify the group reaches its terminal state after both children do.

@@ -1199,3 +1199,28 @@ spec.dedup_key = "inference-42";
 选择 RejectNewest 时需要主动清理已处理的历史，给回执留出空间。请勿提前清理在途命令。
 setState 的 TTL 到期即失效，max_age_ms 允许等于上限。进程重启后状态和事件均不保留。
 详见[接口说明](EVENTS.md)。
+
+## M06 Task Groups
+
+订单发货前需要完成库存检查和支付确认，两者可同时开始。以下变量分别保存完整的行为树 XML。
+
+```cpp
+nebulabt::TaskGroup group;
+group.max_parallel = 2;
+group.tasks = {{"stock", stockXml}, {"payment", paymentXml},
+               {"ship", shipXml, {"stock", "payment"}}};
+auto run = engine.submitGroup(std::move(group));
+if (!run) throw std::runtime_error(run.error());
+auto outcome = run.join();
+auto children = run.results();
+```
+
+提交前检查依赖和所有 XML。实际占用资源时仍可能被拒绝。建议有资源竞争的子任务
+将 TaskSpec 的 resource_policy 设为 Queue。并发上限计入排队任务，默认 0 表示组内不限。
+依赖只约束启动顺序，数据需显式传递。结果按声明顺序返回，已启动任务可通过 task.explain(true) 查看黑板。
+
+默认 FailFast 遇错会请求取消其他已接收任务。若独立分支需要继续运行，可将
+failure_policy 设为 nebulabt::GroupFailurePolicy::ContinueIndependent。
+调用 run.cancel() 后请等待收尾；waitFor 超时只返回当前状态。调度线程内不要调用 join()，
+外部循环模式需继续 poll()。取消不会回滚外部操作，任务组本身不跨进程恢复。
+详见[完整示例和接口语义](TASK_GROUPS.md)。

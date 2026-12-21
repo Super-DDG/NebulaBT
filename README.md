@@ -203,6 +203,11 @@ recovery, with exact pack version preflight and runtime rollback APIs.
 
 See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
 
+## Task groups
+
+[Compose independent trees](docs/TASK_GROUPS.md) with parallel roots, dependency joins,
+bounded concurrency and a choice of failure policies.
+
 ## Events and state
 
 Use [events and commands](docs/EVENTS.md) for ordered notifications and correlated
@@ -236,7 +241,7 @@ observers and the difference between a lease and a reservation.
 
 ## Status
 
-The default configuration registers 19 CTest cases for unit tests, concurrency
+The default configuration registers 20 CTest cases for unit tests, concurrency
 stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
 and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
 ([report](docs/coverage.md)), and a recorded performance baseline
