@@ -215,4 +215,4 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           cmake -S examples/ros2 -B loopback -DCMAKE_PREFIX_PATH=/tmp/nebulabt
           cmake --build loopback -j 2
-          ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ctest --test-dir loopback -V
+          ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ctest --test-dir loopback --repeat until-fail:5 -V

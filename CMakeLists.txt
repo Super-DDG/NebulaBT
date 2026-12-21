@@ -73,6 +73,15 @@ if(NEBULABT_BT_CPP_SOURCE_DIR OR NOT behaviortree_cpp_FOUND)
       GIT_TAG 4.11.0)
   endif()
   FetchContent_MakeAvailable(behaviortree_cpp)
+  # ROS middleware may load a different TinyXML2 ABI into the same process.
+  # Rename the private copy and its BT.CPP references without changing host headers.
+  if(USE_VENDORED_TINYXML2 AND TARGET tinyxml2 AND TARGET behaviortree_cpp)
+    get_target_property(_xml_imported tinyxml2 IMPORTED)
+    if(NOT _xml_imported)
+      target_compile_definitions(tinyxml2 PRIVATE tinyxml2=nebulabt_private_tinyxml2)
+      target_compile_definitions(behaviortree_cpp PRIVATE tinyxml2=nebulabt_private_tinyxml2)
+    endif()
+  endif()
   set(NEBULABT_BT_FROM_SOURCE ON)
 endif()
 
