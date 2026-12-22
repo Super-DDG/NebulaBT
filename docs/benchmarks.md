@@ -1,5 +1,7 @@
 # 性能基准
 
+[命名模板延迟基准](TEMPLATES.md) 对比重复提交 XML 与已解析模板的 P50、P95 和 P99。
+
 新增 [M10.2 运行时内存矩阵](MEMORY.md)，可单独测量任务运行、取消、释放和引擎销毁阶段。
 `benchmarks/bench_core.cpp` 的实测基线。复现:
 

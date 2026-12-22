@@ -15,6 +15,7 @@
 #include "nebulabt/nodes/while_loop.hpp"
 
 #include <behaviortree_cpp/blackboard.h>
+#include <behaviortree_cpp/xml_parsing.h>
 #include <behaviortree_cpp/behavior_tree.h>
 #ifndef NEBULABT_NO_GROOT2
 #include <behaviortree_cpp/loggers/groot2_publisher.h>
@@ -43,8 +44,34 @@ std::string generateTaskId() {
          std::to_string(counter.fetch_add(1));
 }
 
+// XMLParser bypasses the factory wrapper. Give each tree ownership of just
+// its referenced manifests so even a retained handle can outlive the factory.
+static std::shared_ptr<BT::Tree> instantiatePrepared(BT::Parser& parser,
+                                                     BT::BehaviorTreeFactory& factory) {
+  auto board = BT::Blackboard::create();
+  board->setPolymorphicCastRegistry(factory.polymorphicCastRegistryPtr());
+  auto tree = std::make_shared<BT::Tree>(parser.instantiateTree(board, {}));
+  for (const auto& subtree : tree->subtrees) {
+    for (const auto& node : subtree->nodes) {
+      // BT.CPP 4.11 exposes only a const view of the mutable NodeConfig.
+      // Mirror Tree::remapManifestPointers before publishing this new tree.
+      auto& config = const_cast<BT::NodeConfig&>(static_cast<const BT::TreeNode&>(*node).config());
+      if (auto* manifest = config.manifest) {
+        auto entry = tree->manifests.try_emplace(manifest->registration_ID, *manifest);
+        config.manifest = &entry.first->second;
+      }
+    }
+  }
+  return tree;
+}
+
 std::shared_ptr<BT::Tree> EngineCore::createTree(const std::string& source, TreeSource kind) {
   std::lock_guard<std::mutex> lock(create_mu);
+  if (kind == TreeSource::Prepared) {
+    auto it = templates.find(source);
+    if (it == templates.end()) throw std::invalid_argument("unknown template: " + source);
+    return instantiatePrepared(*it->second, factory);
+  }
   // A submission owns its XML (including explicit includes), never the previous
   // submission's tree IDs. Clear failed parses as well as successful ones.
   std::shared_ptr<BT::Tree> tree;
@@ -321,13 +348,37 @@ void Engine::registerAction(const std::string& registrationId,
   core_->registered_actions.insert(registrationId);
 }
 
+void Engine::prepareTemplate(const std::string& name, const std::string& xmlText) {
+  if (name.empty()) throw std::invalid_argument("empty template name");
+  std::lock_guard<std::mutex> lock(core_->create_mu);
+  auto parser = std::make_shared<BT::XMLParser>(core_->factory);
+  parser->loadFromText(xmlText);
+  // Resolve subtree references and ports before replacing a working definition.
+  detail::instantiatePrepared(*parser, core_->factory);
+  core_->templates.insert_or_assign(name, std::move(parser));
+}
+
+bool Engine::removeTemplate(const std::string& name) {
+  std::lock_guard<std::mutex> lock(core_->create_mu);
+  return core_->templates.erase(name) != 0;
+}
+
+TaskHandle Engine::submitTemplate(const std::string& name, TaskSpec spec) {
+  return submitXml(name, std::move(spec), true);
+}
+
 TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
+  return submitXml(xmlText, std::move(spec), false);
+}
+
+TaskHandle Engine::submitXml(const std::string& source, TaskSpec spec, bool prepared) {
   if (spec.task_id.empty()) {
     spec.task_id = detail::generateTaskId();
   }
   std::shared_ptr<BT::Tree> tree;
   try {
-    tree = core_->createTree(xmlText, detail::EngineCore::TreeSource::Text);
+    using Source = detail::EngineCore::TreeSource;
+    tree = core_->createTree(source, prepared ? Source::Prepared : Source::Text);
   } catch (const std::exception& e) {
     const std::string reason = "create tree failed: " + std::string(e.what());
     core_->logf(LogLevel::Error, reason);

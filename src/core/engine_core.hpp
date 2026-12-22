@@ -52,7 +52,9 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   // 的 _p->parser),并发 createTreeFromText/FromFile 会竞争它——库未
   // 插桩,TSan/ASan 不可见;并发压测实证(Ok 任务偶发 FAILED)
   std::mutex create_mu;
-  enum class TreeSource { Text, File };
+  // Parsers borrow factory and are accessed only under create_mu.
+  std::unordered_map<std::string, std::shared_ptr<BT::Parser>> templates;
+  enum class TreeSource { Text, File, Prepared };
   std::shared_ptr<BT::Tree> createTree(const std::string& source, TreeSource kind);
   std::set<std::string> registered_actions; // guarded by create_mu
   std::map<std::string, AdapterInfo> adapters; // guarded by create_mu

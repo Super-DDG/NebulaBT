@@ -64,6 +64,8 @@ cmake --build build -j
 [构建档位](docs/PROFILES.md) 提供 Core 纯运行时、Lite 独立 Studio 连接和 Full 完整工具链。默认使用 Full。
 [运行时内存基准](docs/MEMORY.md) 对比三档构建、万任务运行和释放句柄后的内存。
 
+[命名模板](docs/TEMPLATES.md) 支持一次解析、多次提交，每个任务独立执行。
+
 C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开发包并加上
 `-DNEBULABT_WITH_GROOT2=ON` 可启用实时视图。BehaviorTree.CPP 4.11 已 vendored 于
 `third_party/`，构建零网络；`-DNEBULABT_BT_CPP_VENDOR=OFF` 可改用系统安装版本。**平台为 Linux / POSIX**

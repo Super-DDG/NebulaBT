@@ -109,6 +109,12 @@ public:
 
   /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
+  /// Parse XML and its includes once per engine. Throws on error, preserving any
+  /// previous definition. Each submission gets independent nodes and blackboards.
+  void prepareTemplate(const std::string& name, const std::string& xmlText);
+  TaskHandle submitTemplate(const std::string& name, TaskSpec spec = {});
+  /// Removing a definition does not affect instances already created.
+  bool removeTemplate(const std::string& name);
   TaskGroupHandle submitGroup(TaskGroup group);
   TaskGroupHandle submitGroup(TaskGroup group, GroupRecovery recovery);
   /// Submit a tree from an XML file.
@@ -233,6 +239,7 @@ public:
                    WatchdogCallback cb = {});
 
 private:
+  TaskHandle submitXml(const std::string& source, TaskSpec spec, bool prepared);
   friend struct detail::GroupRun;
   friend class StudioRecorder;
   TaskGroupHandle submitGroupImpl(TaskGroup group, const GroupRecovery* recovery);

@@ -13,3 +13,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_libraries(nebulabt_memory_bench PRIVATE nebulabt::nebulabt)
   target_compile_definitions(nebulabt_memory_bench PRIVATE NEBULA_MEMORY_PROFILE="${NEBULABT_PROFILE}")
 endif()
+
+add_executable(nebulabt_templates_bench bench_templates.cpp)
+target_link_libraries(nebulabt_templates_bench PRIVATE nebulabt::nebulabt)

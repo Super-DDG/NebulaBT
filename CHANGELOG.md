@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.2-rc.1] - Unreleased
+
+- M10.3 adds engine-local XML templates with explicit preparation, replacement and removal. Each submission creates a fresh tree.
+- Compare submission, first-action and completion percentiles against inline XML in Release CI.
+
 ## [1.18.1-rc.1] - Unreleased
 
 - M10.2 releases parsed XML after each creation attempt and retains only referenced node manifests per tree. Include required subtrees explicitly in each submission.

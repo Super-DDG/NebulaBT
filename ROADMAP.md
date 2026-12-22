@@ -32,6 +32,7 @@ The current candidate is 1.18.1-rc.1. CMake uses the numeric version 1.18.1.
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M10.1 | 1.18.0 | Core / Lite / Full builds | Verify installed components, telemetry, embedded UI and device binary size per profile |
 | M10.2 | 1.18.1 | Runtime memory | Compare 1–10,000 active tasks and release phases across all profiles, isolate XML documents and trim retained snapshots immediately |
+| M10.3 | 1.18.2 | Prepared task templates | Reuse parsed XML, isolate instances and track submission, first action and completion latency |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
 | M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |
 
