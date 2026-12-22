@@ -545,12 +545,14 @@ static int cmdExplain(int argc, char** argv) {
   return 0;
 }
 
+int pluginCommand(int argc, char** argv);
 int studioCommand(int argc, char** argv);
 
 int main(int argc, char** argv) {
   if (argc < 2) {
     std::cerr << "usage: nebula <command> [args]\n"
               << "commands:\n"
+              << "  plugin init <ID> [directory] | plugin check <plugin.json>...\n"
               << "  studio <output.html> [recording.json|--sample] or studio --stream\n"
               << "  validate <tree.xml> [schema.json] [--json]\n"
               << "  journal  <file.jsonl>\n"
@@ -561,6 +563,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string cmd = argv[1];
+  if (cmd == "plugin") return pluginCommand(argc, argv);
   if (cmd == "studio") return studioCommand(argc, argv);
   if (cmd == "--version") {
     std::cout << "NebulaBT " << nebulabt::kVersion << '\n';

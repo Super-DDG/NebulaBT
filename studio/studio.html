@@ -764,6 +764,13 @@
         ><button id="deleteFile">删除文件</button><small>文件名独立于树 ID</small>
       </div>
       <div class="row">
+        <h2>插件目录</h2>
+        <button id="chooseCatalog">导入插件目录</button>
+        <input hidden type="file" id="catalogInput" accept=".json" />
+        <small id="pluginCount">尚未导入</small>
+        <small>nebula plugin check · 仅载入节点定义</small>
+      </div>
+      <div class="row">
         <h2>业务节点</h2>
         <button id="chooseModel">导入节点模型</button
         ><input hidden type="file" id="modelInput" accept=".xml" /><small id="modelCount"></small
@@ -2515,6 +2522,9 @@
         activeFile = 0,
         projectName = 'Nebula',
         models = new Map(),
+        catalog = null,
+        pluginTags = new Set(),
+        pluginGroups = [],
         jobs = [],
         draftEnabled = false,
         draftTimer;
@@ -2553,7 +2563,8 @@
             name: projectName,
             activeFile,
             files: files.map(({ name, xml, treeIndex, views }) => ({ name, xml, treeIndex, views })),
-            models: [...models],
+            models: plainModels(),
+            catalog,
             jobs,
           },
           null,
@@ -2612,6 +2623,68 @@
           result.set(tag, ports);
         }
         return result;
+      }
+      // Catalogs carry data only. Stage the complete registry before changing a workspace.
+      function pluginValue(port, value) {
+        if (typeof value !== 'string') return false;
+        if (/^\{[A-Za-z][A-Za-z0-9_]{0,79}\}$/.test(value)) return true;
+        if (port.direction !== 'input_port') return false;
+        switch (port.type) {
+          case 'string': return true;
+          case 'int': return /^-?\d+$/.test(value) && +value >= -2147483648 && +value <= 2147483647;
+          case 'bool': return ['true', 'false'].includes(value);
+          case 'double':
+            return /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(value) && Number.isFinite(+value);
+          default: return false;
+        }
+      }
+      function stagePlugins(data, plain) {
+        const registry = new Map(plain), tags = new Set(), versions = new Map(), groups = [];
+        if (data === null) return { registry, tags, groups };
+        const version = (v) => typeof v === 'string' &&
+          /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v) &&
+          v.split('.').every((part) => +part <= 2147483647);
+        const record = (v) => v && typeof v === 'object' && !Array.isArray(v);
+        if (data?.format !== 'nebulabt.catalog/1' || !Array.isArray(data.plugins) || !data.plugins.length)
+          throw Error('请选择 nebula plugin check 生成的目录');
+        const sdk = String(data.sdk).split('-')[0];
+        if (!version(sdk)) throw Error('SDK 版本无效');
+        for (const p of data.plugins) {
+          if (p?.format !== 'nebulabt.plugin/1' || !validName(p.id) || versions.has(p.id) ||
+              !version(p.version) || !version(p.sdk_min) || !record(p.dependencies) || !record(p.nodes))
+            throw Error('插件标识或版本无效');
+          const [a, b, c] = p.sdk_min.split('.').map(Number), [x, y, z] = sdk.split('.').map(Number);
+          if (a !== x || b > y || (b === y && c > z)) throw Error(p.id + ' SDK 不兼容');
+          for (const [key, required] of Object.entries(p.dependencies))
+            if (!versions.has(key) || versions.get(key) !== required)
+              throw Error(p.id + ' 依赖不匹配 ' + key);
+          const entries = Object.entries(p.nodes).map(([local, ports]) => {
+            if (!validName(local)) throw Error('插件节点名称无效');
+            return [p.id + '_' + local, ports];
+          });
+          if (!entries.length) throw Error('插件缺少节点');
+          for (const [tag, ports] of validateModels(entries)) {
+            if (registry.has(tag)) throw Error('节点冲突 ' + tag);
+            for (const port of ports)
+              if (['name', 'ID'].includes(port.name) || !['int', 'double', 'bool', 'string'].includes(port.type) ||
+                  !pluginValue(port, port.value)) throw Error(tag + ' 端口无效 ' + port.name);
+            registry.set(tag, ports);
+            tags.add(tag);
+          }
+          groups.push([p.id + ' · v' + p.version, entries.map(([tag]) => tag)]);
+          versions.set(p.id, p.version);
+        }
+        return { registry, tags, groups };
+      }
+      function plainModels() {
+        return [...models].filter(([tag]) => !pluginTags.has(tag));
+      }
+      function commitPlugins(data, staged) {
+        catalog = data;
+        models = staged.registry;
+        pluginTags = staged.tags;
+        pluginGroups = staged.groups;
+        $('pluginCount').textContent = pluginGroups.length + ' 个插件 · ' + pluginTags.size + ' 个节点';
       }
       function readModels(text) {
         if (/<!DOCTYPE/i.test(text)) throw Error('不支持 DOCTYPE');
@@ -2710,7 +2783,7 @@
           }
           return out;
         });
-        const registry = validateModels(p.models);
+        const staged = stagePlugins(p.catalog ?? null, validateModels(p.models));
         layers(p.jobs, fresh);
         if (!confirm('替换当前工作区？请先下载需要保留的工程。')) return;
         draftEnabled = false;
@@ -2718,7 +2791,7 @@
         $('autoSave').checked = false;
         $('draftStatus').textContent = '已载入工程，自动保存已关闭';
         files = fresh;
-        models = registry;
+        commitPlugins(p.catalog ?? null, staged);
         jobs = p.jobs;
         projectName = p.name;
         clip = [];
@@ -2927,7 +3000,7 @@
           );
           $('projectDialog').close();
         };
-        for (const id of ['projectInput', 'modelInput']) {
+        for (const id of ['projectInput', 'modelInput', 'catalogInput']) {
           $(id).onchange = async (e) => {
             const file = e.target.files[0];
             e.target.value = '';
@@ -2938,7 +3011,12 @@
                 openWorkspace(raw);
                 $('projectDialog').close();
               } else {
-                models = readModels(raw);
+                const importing = id === 'catalogInput';
+                const data = importing ? JSON.parse(raw) : catalog;
+                if (importing && !data) throw Error('插件目录无效');
+                const staged = stagePlugins(data, importing ? plainModels() : readModels(raw));
+                commitPlugins(data, staged);
+                $('projectError').textContent = '';
                 renderEditor();
                 $('modelCount').textContent = models.size + ' 个业务节点';
                 scheduleDraft();
@@ -3027,6 +3105,7 @@
           }
         };
         $('chooseProject').onclick = () => $('projectInput').click();
+        $('chooseCatalog').onclick = () => $('catalogInput').click();
         $('chooseModel').onclick = () => $('modelInput').click();
         document.addEventListener('click', (event) => {
           if (event.target.id !== 'linkTree') return;
@@ -3077,6 +3156,15 @@
           if (t.children.length !== 1) errors.push('每棵树需要一个顶层节点');
           for (const n of t.querySelectorAll('*')) {
             const tag = n.tagName;
+            if (pluginTags.has(tag)) {
+              const ports = models.get(tag);
+              for (const port of ports)
+                if (!pluginValue(port, n.getAttribute(port.name)))
+                  errors.push(tag + ' 参数无效 ' + port.name + ' (' + port.type + ')');
+              for (const key of n.getAttributeNames())
+                if (key !== 'name' && !key.startsWith('_') && !ports.some((p) => p.name === key))
+                  errors.push(tag + ' 未声明的参数 ' + key);
+            }
             if ((models.has(tag) || tag === 'SubTree') && n.children.length)
               errors.push(tag + ' 不允许子节点');
             if (controls.includes(tag) && !n.children.length) errors.push(tag + ' 缺少子节点');
@@ -3486,7 +3574,8 @@
         $('left').innerHTML =
           '<h2>节点库</h2><button id="linkTree">引用子树</button><input type="search" id="filterNodes" placeholder="搜索节点" aria-label="搜索节点">' +
           [
-            ...(models.size ? [['业务节点', [...models.keys()]]] : []),
+            ...pluginGroups,
+            ...(models.size > pluginTags.size ? [['业务节点', plainModels().map(([tag]) => tag)]] : []),
             ['控制', controls],
             ['装饰', decorators],
             [

@@ -29,7 +29,7 @@ install(TARGETS nebula RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ../studio/studio.html)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../studio/studio.html" STUDIO_HTML)
 configure_file(studio_template.hpp.in studio_template.hpp @ONLY)
-target_sources(nebula PRIVATE studio.cpp)
+target_sources(nebula PRIVATE studio.cpp plugin.cpp)
 target_include_directories(nebula PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 if(UNIX)

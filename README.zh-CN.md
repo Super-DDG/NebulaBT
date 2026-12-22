@@ -124,6 +124,7 @@ std::cout << engine.enableStudio() << std::endl;
 ## 如何复用设备或服务节点？
 
 用 [适配器 SDK](docs/ADAPTERS.md) 为同一插件安装多个实例。[双传感器示例](examples/adapter_plugin.cpp) 无需硬件即可运行。
+运行 `nebula plugin init Camera` 生成 C++ 插件工程。参见[清单校验与 Studio 插件目录](docs/PLUGIN_TOOLS.md)。
 
 [ROS 2 适配器](docs/ROS2.md) 复用宿主的服务客户端和话题发布器，核心库无需安装 ROS。参见 [Jazzy 回环示例](examples/ros2/main.cpp)。
 

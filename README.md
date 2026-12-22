@@ -241,6 +241,7 @@ queue aging, earliest deadlines and sequential lease changes. The default remain
 priority reservation. Inspect owners and waiters with `engine.resourceSnapshot()`.
 
 ## Adapter plugins
+Run `nebula plugin init Camera` to generate a C++ starter project. [Check dependencies and import its offline catalog in Studio](docs/PLUGIN_TOOLS.md).
 
 Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.installAdapter(plugin, "Front")`. The [dual sensor example](examples/adapter_plugin.cpp) runs without hardware.
 
