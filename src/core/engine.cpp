@@ -371,7 +371,8 @@ TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
   return submitXml(xmlText, std::move(spec), false);
 }
 
-TaskHandle Engine::submitXml(const std::string& source, TaskSpec spec, bool prepared) {
+TaskHandle Engine::submitXml(const std::string& source, TaskSpec spec, bool prepared,
+                             detail::EngineCore* history) {
   if (spec.task_id.empty()) {
     spec.task_id = detail::generateTaskId();
   }
@@ -389,7 +390,7 @@ TaskHandle Engine::submitXml(const std::string& source, TaskSpec spec, bool prep
     return TaskHandle("validation failed (" + std::to_string(errors.size()) +
                       " error(s), first: " + errors.front() + ")");
   }
-  return submitTree(core_, std::move(tree), std::move(spec));
+  return submitTree(core_, std::move(tree), std::move(spec), {}, {}, false, {}, history);
 }
 
 TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec) {
@@ -711,7 +712,7 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
                               std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
                               const std::string& packVersion, bool fromFile,
-                              std::function<void(TaskState)> joined) {
+                              std::function<void(TaskState)> joined, detail::EngineCore* history) {
   std::optional<std::pair<std::string, size_t>> inheritedInfo;
   if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
   if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
@@ -736,7 +737,7 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   // 跨任务黑板继承(M9):先并入历史快照再校验/注入(params 同键覆盖)
   if (!spec.inherit_blackboard_from.empty()) {
     size_t inheritedKeys = 0;
-    const auto inheritError = core_->mergeInheritedBlackboard(spec, &inheritedKeys);
+    const auto inheritError = (history ? history : core_.get())->mergeInheritedBlackboard(spec, &inheritedKeys);
     if (!inheritError.empty()) return TaskHandle(inheritError);
     // 继承键与 params 同受 L1 校验(未声明/类型不符同样拒绝):
     // validateTask 在合并前已跑过,对合并后的 params 需补跑
@@ -894,11 +895,13 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   std::string rejectReason;
   {
     std::lock_guard<std::mutex> lk(core->mu);
+    std::unique_lock<std::mutex> poolLock;
+    auto* pool = core->pool.get();
     if (core->shutting_down) {
       rejectReason = "engine is shutting down";
     } else if (policy != core->policy) {
       rejectReason = "scheduling configuration changed during submission";
-    } else if (core->active.count(spec.task_id)) {
+    } else if (!pool && core->active.count(spec.task_id)) {
       rejectReason = "task_id '" + spec.task_id + "' is already active";
     } else if (ctx->resumed && !ctx->recovery_id.empty() &&
                std::any_of(core->active.begin(), core->active.end(), [&](const auto& active) {
@@ -910,7 +913,15 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
       rejectReason = "max_active_tasks=" + std::to_string(core->limits.max_active_tasks) +
                      " reached";
     } else {
-      rejectReason = core->reserveTask(ctx);
+      if (pool) {
+        poolLock = std::unique_lock<std::mutex>(pool->mu);
+        if (pool->closed) rejectReason = "engine pool closed";
+        else if (pool->active.count(spec.task_id)) rejectReason = "duplicate active pool task ID";
+        else if (pool->limit && pool->active.size() >= pool->limit)
+          rejectReason = "pool active task limit reached";
+        if (!rejectReason.empty()) ++pool->rejected;
+      }
+      if (rejectReason.empty()) rejectReason = core->reserveTask(ctx);
     }
     if (rejectReason.empty()) {
       const auto watchdogMs = spec.watchdog_ms > 0 ? spec.watchdog_ms : core->watchdog_ms;
@@ -938,6 +949,9 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
         core->active.erase(spec.task_id);
         core->releaseTaskReservation(ctx);
         rejectReason = "scheduler queue full or stopped, or timer capacity exceeded";
+      } else if (pool) {
+        pool->active.emplace(spec.task_id, detail::PoolState::Entry{core->worker_index, ctx});
+        pool->peak = std::max(pool->peak, pool->active.size());
       }
     }
   }

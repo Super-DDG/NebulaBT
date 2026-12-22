@@ -120,6 +120,130 @@ void limits() {
   CHECK(b.task && b.worker == 1);
   CHECK(!pool.submitTemplate("hold").task);
 }
+void configure(Engine& engine, size_t) {
+  engine.setLogger([](LogLevel, const std::string&) {});
+  engine.registerAction("Hold", std::make_shared<Hold>());
+  engine.prepareTemplate(
+      "hold", R"(<root BTCPP_format="4"><BehaviorTree ID="T"><Hold/></BehaviorTree></root>)");
+  engine.prepareTemplate("ok", ok);
+}
+void globalAdmission() {
+  EnginePool pool(4, configure, {3, {}});
+  std::vector<std::thread> producers;
+  std::atomic<int> accepted{0};
+  for (size_t i = 0; i < 8; ++i)
+    producers.emplace_back([&, i] {
+      TaskSpec spec;
+      spec.task_id = "duplicate";
+      if (pool.submitTemplate("hold", spec, i % 4).task)
+        ++accepted;
+    });
+  for (auto& t : producers)
+    t.join();
+  CHECK(accepted == 1 && pool.stats().rejected == 7);
+  auto found = pool.findTask("duplicate");
+  CHECK(found && found->task.taskId() == "duplicate");
+  CHECK(!pool.findTask("missing"));
+  CHECK(pool.submitTemplate("hold", {}, 0).task);
+  CHECK(pool.submitTemplate("hold", {}, 1).task);
+  CHECK(!pool.submitTemplate("hold", {}, 2).task);
+  CHECK(pool.activeTasks().size() == 3 && pool.stats().peak == 3);
+  CHECK(!pool.waitIdle(0ms));
+  CHECK(found->task.cancel());
+  CHECK(found->task.wait() == TaskState::Canceled);
+  CHECK(!pool.findTask("duplicate"));
+  TaskSpec again;
+  again.task_id = "duplicate";
+  CHECK(pool.submitTemplate("hold", again, 2).task);
+  pool.close();
+  CHECK(pool.stats().closed);
+  CHECK(pool.cancelAll() == 3);
+  CHECK(pool.waitIdle(5s));
+  CHECK(!pool.submitTemplate("ok").task);
+  CHECK(pool.stats().active == 0 && pool.stats().rejected == 9);
+}
+void ownership() {
+  EnginePool pool(2, configure, {0, {{"camera", 1}}});
+  TaskSpec spec;
+  spec.resources = {"camera"};
+  auto camera = pool.submitTemplate("hold", spec);
+  CHECK(camera.task && camera.worker == 1);
+  CHECK(!pool.submitTemplate("hold", spec, 0).task);
+  CHECK(!pool.submitTemplate("hold", spec).task);
+  spec.resources = {"arm"};
+  spec.resource_phases["capture"] = {{"camera"}};
+  CHECK(!pool.submitTemplate("ok", spec).task);
+  spec.resource_phases.clear();
+  auto arm = pool.submitTemplate("hold", spec);
+  CHECK(arm.task && arm.worker == 0);
+  CHECK(pool.cancelAll() == 2 && pool.waitIdle(5s));
+  TaskSpec parent;
+  parent.params["station"] = "a";
+  parent.params["step"] = "one";
+  auto a = pool.submitTemplate("ok", parent, 1);
+  CHECK(a.task.wait() == TaskState::Succeeded);
+  TaskSpec child;
+  child.inherit_blackboard_from = a.task.taskId();
+  child.params["step"] = "two";
+  CHECK(!pool.submitTemplate("ok", child, 0).task);
+  auto b = pool.submitTemplate("ok", child, 0, a.worker);
+  CHECK(b.task && b.task.wait() == TaskState::Succeeded);
+  auto board = b.task.explain(true)["blackboard"];
+  CHECK(board["station"] == "a" && board["step"] == "two");
+}
+void buses() {
+  EnginePool pool(2, [](Engine& e, size_t) {
+    configure(e, 0);
+    e.prepareTemplate(
+        "broadcast",
+        R"(<root BTCPP_format="4"><BehaviorTree ID="T"><Sequence><CheckState key="ready" equals="true"/><WaitForEvent topic="start" after="0"/><WaitForSignal key="go"/></Sequence></BehaviorTree></root>)");
+  });
+  const std::vector<bool> all{true, true};
+  CHECK(pool.broadcastState("ready", true) == all);
+  CHECK(pool.broadcastEvent("start") == all);
+  auto a = pool.submitTemplate("broadcast", {}, 0);
+  auto b = pool.submitTemplate("broadcast", {}, 1);
+  CHECK(a.task && b.task);
+  pool.close();
+  CHECK(pool.broadcastSignal("go", true) == all);
+  CHECK(pool.waitIdle(5s));
+  CHECK(a.task.state() == TaskState::Succeeded && b.task.state() == TaskState::Succeeded);
+#ifdef TEST_POOL_STUDIO
+  auto first = pool.enableStudio(0);
+  auto second = pool.enableStudio(1);
+  CHECK(!first.empty() && !second.empty() && first != second);
+  pool.disableStudio(1);
+  pool.disableStudio(0);
+#endif
+}
+void pauseResume() {
+  EnginePool pool(2, [](Engine& e, size_t) {
+    e.prepareTemplate(
+        "cooperate",
+        R"(<root BTCPP_format="4"><BehaviorTree ID="T"><Sequence><WaitForSignal key="handoff"/><YieldPoint/><AlwaysSuccess/></Sequence></BehaviorTree></root>)");
+  });
+  TaskSpec spec;
+  spec.preemptible = true;
+  auto a = pool.submitTemplate("cooperate", spec, 0);
+  auto b = pool.submitTemplate("cooperate", spec, 1);
+  CHECK(a.task && b.task);
+  auto both = [&](TaskState expected) {
+    auto until = std::chrono::steady_clock::now() + 5s;
+    while (a.task.state() != expected || b.task.state() != expected) {
+      CHECK(std::chrono::steady_clock::now() < until);
+      std::this_thread::sleep_for(1ms);
+    }
+  };
+  both(TaskState::Running);
+  CHECK(pool.pauseAll() == 2);
+  both(TaskState::Pausing);
+  pool.broadcastSignal("handoff", true);
+  both(TaskState::Paused);
+  CHECK(pool.resumeAll() == 2);
+  CHECK(pool.waitIdle(5s));
+  both(TaskState::Succeeded);
+}
+
 void concurrent() {
   EnginePool pool(4, [](Engine& e, size_t) {
     e.setLogger([](LogLevel, const std::string&) {});
@@ -150,5 +274,9 @@ int main() {
   parallelism();
   routing();
   limits();
+  globalAdmission();
+  ownership();
+  buses();
+  pauseResume();
   concurrent();
 }

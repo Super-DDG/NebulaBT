@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.5-rc.1] - Unreleased
+
+- EnginePool now enforces pool-wide active task ID uniqueness. Namespace IDs previously reused concurrently on different workers and rebuild clients.
+- Add pool limits, lookup, cooperative batch controls, close and timed drain, static resource ownership, data broadcasts, explicit cross-worker snapshot inheritance and separate Studio sessions.
+
 ## [1.18.4-rc.1] - Unreleased
 
 - M10.5 introduces an optional EnginePool for prepared templates. Independent engines run tasks in parallel with logical worker affinity and per-worker metrics.

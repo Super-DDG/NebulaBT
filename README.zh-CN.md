@@ -68,7 +68,7 @@ cmake --build build -j
 
 [调度与背压](docs/SCHEDULER.md) 介绍批量入队、队列指标和四线程压测。
 
-[多线程执行池](docs/ENGINE_POOL.md) 支持独立任务并行执行、指定执行单元和自动负载分配。
+[多线程执行池](docs/ENGINE_POOL.md) 支持全局限额、资源归属、批量控制、跨单元快照继承和分单元 Studio 监控。
 
 C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开发包并加上
 `-DNEBULABT_WITH_GROOT2=ON` 可启用实时视图。BehaviorTree.CPP 4.11 已 vendored 于

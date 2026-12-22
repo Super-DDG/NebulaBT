@@ -241,7 +241,9 @@ public:
                    WatchdogCallback cb = {});
 
 private:
-  TaskHandle submitXml(const std::string& source, TaskSpec spec, bool prepared);
+  friend class EnginePool;
+  TaskHandle submitXml(const std::string& source, TaskSpec spec, bool prepared,
+                       detail::EngineCore* history = nullptr);
   friend struct detail::GroupRun;
   friend class StudioRecorder;
   TaskGroupHandle submitGroupImpl(TaskGroup group, const GroupRecovery* recovery);
@@ -249,7 +251,8 @@ private:
                         std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                         const std::string& packName = {},
                         const std::string& packVersion = {}, bool fromFile = false,
-                        std::function<void(TaskState)> joined = {});
+                        std::function<void(TaskState)> joined = {},
+                        detail::EngineCore* history = nullptr);
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec,
                             const std::string& packName,
                             const std::string& packVersion);

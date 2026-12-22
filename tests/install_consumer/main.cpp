@@ -45,6 +45,8 @@ int main() {
   nebulabt::EnginePool engines(2, [xml](nebulabt::Engine& e, size_t) { e.prepareTemplate("test", xml); });
   auto routed = engines.submitTemplate("test", {}, 1);
   if (!routed.task || routed.worker != 1 || routed.task.wait() != nebulabt::TaskState::Succeeded) return 11;
+  engines.close();
+  if (!engines.waitIdle(std::chrono::seconds(2)) || !engines.stats().closed) return 12;
   auto group = engine.submitGroup({{{"first", xml}, {"second", xml, {"first"}}}});
   if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
   nebulabt::GroupRecovery recovery{nebulabt::fileGroupStore(""), "installed"};

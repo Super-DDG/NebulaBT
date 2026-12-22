@@ -25,6 +25,22 @@ namespace detail {
 nlohmann::json snapshotTreeBlackboard(BT::Tree& tree);
 
 
+// Lock order: EngineCore::mu, PoolState::mu, TaskContext::wait_mu.
+// Pool readers snapshot handles before invoking any engine or task operation.
+struct PoolState {
+  struct Entry {
+    size_t worker;
+    std::weak_ptr<TaskContext> context;
+  };
+  std::mutex mu;
+  std::condition_variable idle;
+  std::unordered_map<std::string, Entry> active;
+  size_t limit = 0;
+  size_t peak = 0;
+  size_t rejected = 0;
+  bool closed = false;
+};
+
 struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                     ISagaHost, IGuardHost {
   // 外联析构(诊断见 engine_core.cpp):隐式内联析构 + 本类成员布局
@@ -41,6 +57,8 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
     int percent = 0;
   };
 
+  std::shared_ptr<PoolState> pool;
+  size_t worker_index = 0;
   BT::BehaviorTreeFactory factory;
   Scheduler scheduler;
   std::atomic<uint64_t> slow_start_ms{0};
