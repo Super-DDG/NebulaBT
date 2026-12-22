@@ -213,7 +213,7 @@ Scheduler::TimerId EngineCore::scheduleTaskTimer(const std::string& task_id,
     // one-shot:触发即释放登记与计数(repeat 由 cancelTaskTimer 释放)
     if (!repeat) {
       std::lock_guard<std::mutex> lock(mu);
-      if (task_timers.erase(*id_holder) != 0) {
+      if (task_timers.erase({task_id, *id_holder}) != 0) {
         if (const auto it = active.find(task_id); it != active.end()) {
           it->second->pending_wakes.fetch_sub(1);
         }
@@ -225,7 +225,7 @@ Scheduler::TimerId EngineCore::scheduleTaskTimer(const std::string& task_id,
   if (!id) return 0;
   *id_holder = id;
   std::lock_guard<std::mutex> lock(mu);
-  task_timers.emplace(id, task_id);
+  task_timers.emplace(task_id, id);
   if (const auto it = active.find(task_id); it != active.end()) {
     it->second->pending_wakes.fetch_add(1);
   }
@@ -235,7 +235,7 @@ Scheduler::TimerId EngineCore::scheduleTaskTimer(const std::string& task_id,
 void EngineCore::cancelTaskTimer(const std::string& task_id, Scheduler::TimerId id) {
   if (!id) return;
   std::lock_guard<std::mutex> lock(mu);
-  if (task_timers.erase(id) == 0) return;  // 未登记(已触发的 one-shot)
+  if (task_timers.erase({task_id, id}) == 0) return;  // 未登记(已触发的 one-shot)
   scheduler.cancelTimer(id);
   if (const auto it = active.find(task_id); it != active.end()) {
     it->second->pending_wakes.fetch_sub(1);
@@ -296,13 +296,11 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
   // 清理任务级定时器登记(节点 halt 通常已注销;此处兜底防泄漏)
   {
     std::lock_guard<std::mutex> lock(mu);
-    for (auto it = task_timers.begin(); it != task_timers.end();) {
-      if (it->second == ctx->task_id) {
-        scheduler.cancelTimer(it->first);
-        it = task_timers.erase(it);
-      } else {
-        ++it;
-      }
+    // A finishing task should not scan timers from unrelated active tasks.
+    auto it = task_timers.lower_bound({ctx->task_id, 0});
+    while (it != task_timers.end() && it->first == ctx->task_id) {
+      scheduler.cancelTimer(it->second);
+      it = task_timers.erase(it);
     }
   }
   // 跨任务黑板继承(M9):终态捕获黑板快照,供后续任务 inherit 引用。

@@ -67,17 +67,50 @@ bool Scheduler::postInternal(Job job) {
   return enqueue(std::move(job), false);
 }
 
-bool Scheduler::enqueue(Job job, bool counted) {
+bool Scheduler::admitLocked(size_t jobs, size_t timers) {
+  const auto exceeds = [](size_t current, size_t extra, size_t limit) {
+    return limit && extra && (current >= limit || extra > limit - current);
+  };
+  if (stopped_ || draining_ || exceeds(pending_jobs_, jobs, max_jobs_) ||
+      exceeds(timers_.size(), timers, max_timers_)) {
+    rejected_jobs_ += jobs;
+    return false;
+  }
+  return true;
+}
+
+bool Scheduler::postBatch(std::vector<Job> batch) {
+  if (batch.empty()) return true;
+  bool wake;
   {
     std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_ || draining_ ||
-        (counted && max_jobs_ && pending_jobs_ >= max_jobs_)) {
-      return false;
-    }
+    if (!admitLocked(batch.size(), 0)) return false;
+    wake = needsWakeLocked();
+    const auto offset = jobs_.size();
+    if (batch.size() > jobs_.max_size() - offset) throw std::length_error("batch too large");
+    // Allocate before moving any callback. std::function move assignment is noexcept.
+    const auto now = Clock::now();
+    jobs_.resize(offset + batch.size(), QueuedJob{{}, true, now});
+    for (size_t i = 0; i < batch.size(); ++i)
+      jobs_[offset + i].job = std::move(batch[i]);
+    pending_jobs_ += batch.size();
+    peak_pending_jobs_ = std::max(peak_pending_jobs_, pending_jobs_);
+  }
+  if (wake) cv_.notify_all();
+  return true;
+}
+
+bool Scheduler::enqueue(Job job, bool counted) {
+  bool wake;
+  {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (!admitLocked(counted ? 1 : 0, 0)) return false;
+    wake = needsWakeLocked();
     jobs_.push_back({std::move(job), counted});
     if (counted) ++pending_jobs_;
+    peak_pending_jobs_ = std::max(peak_pending_jobs_, pending_jobs_);
   }
-  cv_.notify_all();
+  if (wake) cv_.notify_all();
   return true;
 }
 
@@ -106,19 +139,17 @@ Scheduler::TimerId Scheduler::insertTimer(TimerSpec timer) {
 bool Scheduler::postTask(Job job, std::vector<TimerSpec> timers,
                          std::vector<TimerId>& timerIds) {
   timerIds.reserve(timers.size());
+  bool wake;
   {
     std::lock_guard<std::mutex> lk(mu_);
-    if (stopped_ || draining_ ||
-        (max_jobs_ && pending_jobs_ >= max_jobs_) ||
-        (max_timers_ && !timers.empty() &&
-         (timers_.size() >= max_timers_ || timers.size() > max_timers_ - timers_.size()))) {
-      return false;
-    }
+    if (!admitLocked(1, timers.size())) return false;
+    wake = needsWakeLocked();
     for (auto& timer : timers) timerIds.push_back(insertTimer(std::move(timer)));
     jobs_.push_back({std::move(job), true});
     ++pending_jobs_;
+    peak_pending_jobs_ = std::max(peak_pending_jobs_, pending_jobs_);
   }
-  cv_.notify_all();
+  if (wake) cv_.notify_all();
   return true;
 }
 
@@ -128,27 +159,31 @@ bool Scheduler::callLater(std::chrono::milliseconds delay, Job job) {
 
 Scheduler::TimerId Scheduler::schedule(TimerSpec timer) {
   TimerId id;
+  bool wake;
   {
     std::lock_guard<std::mutex> lk(mu_);
     if (stopped_ || draining_ || (max_timers_ && timers_.size() >= max_timers_)) {
       return 0;
     }
     id = insertTimer(std::move(timer));
+    wake = needsWakeLocked() && timers_.begin()->first.second == id;
   }
-  cv_.notify_all();
+  if (wake) cv_.notify_all();
   return id;
 }
 
 void Scheduler::cancelTimer(TimerId id) {
   TimerQueue::node_type canceled;
+  bool wake;
   {
     std::lock_guard<std::mutex> lk(mu_);
     const auto it = timer_index_.find(id);
     if (it == timer_index_.end()) return;
+    wake = it->second == timers_.begin();
     canceled = timers_.extract(it->second);
     timer_index_.erase(it);
   }
-  cv_.notify_all();
+  if (wake) cv_.notify_all();
 }
 
 bool Scheduler::idleLocked() const {
@@ -266,6 +301,39 @@ FrameStats Scheduler::advanceFrame(uint64_t delta_ms, FrameBudget budget) {
   return result;
 }
 
+bool Scheduler::takeReady(Job& job, bool& lastWasTimer, uint64_t now) {
+  auto timer = timers_.begin();
+  if (timer != timers_.end() && timer->first.first <= now &&
+      (!lastWasTimer || jobs_.empty())) {
+    max_timer_lateness_ms_ = std::max(max_timer_lateness_ms_, now - timer->first.first);
+    ++fired_timers_;
+    lastWasTimer = true;
+    const auto id = timer->first.second;
+    if (timer->second.repeat) {
+      job = timer->second.job;
+      auto entry = timers_.extract(timer);
+      entry.key().first = deadlineAfter(now, entry.mapped().delay);
+      timer_index_.at(id) = timers_.insert(std::move(entry)).position;
+    } else {
+      job = std::move(timer->second.job);
+      timer_index_.erase(id);
+      timers_.erase(timer);
+    }
+  } else if (!jobs_.empty()) {
+    ++dispatched_jobs_;
+    lastWasTimer = false;
+    const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
+        Clock::now() - jobs_.front().enqueued);
+    max_queue_delay_ms_ = std::max(max_queue_delay_ms_, static_cast<uint64_t>(delay.count()));
+    job = std::move(jobs_.front().job);
+    if (jobs_.front().counted) --pending_jobs_;
+    jobs_.pop_front();
+  } else {
+    return false;
+  }
+  return true;
+}
+
 size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk, const FrameBudget* budget,
                            Clock::time_point start) {
   // 手动模式单执行者绑定:首个进入的线程(宿主事件循环线程)成为唯一
@@ -304,33 +372,7 @@ size_t Scheduler::runReady(std::unique_lock<std::mutex>& lk, const FrameBudget* 
     }
     Job job;
     const auto now = nowLocked();
-    auto timer = timers_.begin();
-    if (timer != timers_.end() && timer->first.first <= now &&
-        (!lastWasTimer || jobs_.empty())) {
-      max_timer_lateness_ms_ = std::max(max_timer_lateness_ms_, now - timer->first.first);
-      lastWasTimer = true;
-      const auto id = timer->first.second;
-      if (timer->second.repeat) {
-        job = timer->second.job;
-        auto entry = timers_.extract(timer);
-        entry.key().first = deadlineAfter(now, entry.mapped().delay);
-        timer_index_.at(id) = timers_.insert(std::move(entry)).position;
-      } else {
-        job = std::move(timer->second.job);
-        timer_index_.erase(id);
-        timers_.erase(timer);
-      }
-    } else if (!jobs_.empty()) {
-      lastWasTimer = false;
-      const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
-          Clock::now() - jobs_.front().enqueued);
-      max_queue_delay_ms_ = std::max(max_queue_delay_ms_, static_cast<uint64_t>(delay.count()));
-      job = std::move(jobs_.front().job);
-      if (jobs_.front().counted) --pending_jobs_;
-      jobs_.pop_front();
-    } else {
-      break;
-    }
+    if (!takeReady(job, lastWasTimer, now)) break;
 
     job_start_ = Clock::now();
     in_flight_ = true;
@@ -351,31 +393,8 @@ void Scheduler::loop() {
   while (!stopped_) {
     Job job;
     const auto now = nowLocked();
-    auto timer = timers_.begin();
-    if (timer != timers_.end() && timer->first.first <= now &&
-        (!lastWasTimer || jobs_.empty())) {
-      max_timer_lateness_ms_ = std::max(max_timer_lateness_ms_, now - timer->first.first);
-      lastWasTimer = true;
-      const auto id = timer->first.second;
-      if (timer->second.repeat) {
-        job = timer->second.job;
-        auto entry = timers_.extract(timer);
-        entry.key().first = deadlineAfter(now, entry.mapped().delay);
-        timer_index_.at(id) = timers_.insert(std::move(entry)).position;
-      } else {
-        job = std::move(timer->second.job);
-        timer_index_.erase(id);
-        timers_.erase(timer);
-      }
-    } else if (!jobs_.empty()) {
-      lastWasTimer = false;
-      const auto delay = std::chrono::duration_cast<std::chrono::milliseconds>(
-          Clock::now() - jobs_.front().enqueued);
-      max_queue_delay_ms_ = std::max(max_queue_delay_ms_, static_cast<uint64_t>(delay.count()));
-      job = std::move(jobs_.front().job);
-      if (jobs_.front().counted) --pending_jobs_;
-      jobs_.pop_front();
-    } else {
+    if (!takeReady(job, lastWasTimer, now)) {
+      const auto timer = timers_.begin();
       if (vclock_ || timer == timers_.end()) {
         cv_.wait(lk);
       } else {
@@ -393,7 +412,8 @@ void Scheduler::loop() {
     job = nullptr;
     lk.lock();
     in_flight_ = false;
-    cv_.notify_all();
+    // Only drain and virtual-clock waiters depend on the idle transition.
+    if ((draining_ || vclock_) && jobs_.empty()) cv_.notify_all();
   }
   loop_tid_ = {};
 }

@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.3-rc.1] - Unreleased
+
+- M10.4 adds Scheduler::postBatch, bounded whole-batch admission and queue statistics. Rebuild consumers of Scheduler and SchedulerStats after upgrading.
+- Share dispatch rules between background and manual execution, coalesce wakeups and index node timers by task.
+- Exercise four producers through 100,000 task completions in Release CI.
+
 ## [1.18.2-rc.1] - Unreleased
 
 - M10.3 adds engine-local XML templates with explicit preparation, replacement and removal. Each submission creates a fresh tree.

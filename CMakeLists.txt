@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.18.2 LANGUAGES CXX)
+project(nebulabt VERSION 1.18.3 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 

@@ -135,9 +135,9 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   /// 由 EngineLimits::fallback_tick_ms 设置。调度线程无锁读,原子避免
   /// 与任意线程 setLimits 的写竞争
   std::atomic<uint64_t> fallback_tick_ms{50};
-  /// 节点级任务定时器登记:timer_id -> task_id(登记期间 ctx->pending_wakes
+  /// 节点级任务定时器登记:按 (task_id, timer_id) 排序(登记期间 ctx->pending_wakes
   /// 保持 +1;one-shot 触发即释放,repeat 仅在显式取消时释放)。mu 保护
-  std::map<Scheduler::TimerId, std::string> task_timers;
+  std::set<std::pair<std::string, Scheduler::TimerId>> task_timers;
 
   /// 树 RUNNING 且无在途异步/节点定时器时,排定一次兜底 tick 并(只发一次)
   /// 结构性告警。调度线程调用

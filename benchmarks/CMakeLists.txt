@@ -16,3 +16,6 @@ endif()
 
 add_executable(nebulabt_templates_bench bench_templates.cpp)
 target_link_libraries(nebulabt_templates_bench PRIVATE nebulabt::nebulabt)
+
+add_executable(nebulabt_scheduler_bench bench_scheduler.cpp)
+target_link_libraries(nebulabt_scheduler_bench PRIVATE nebulabt::nebulabt)

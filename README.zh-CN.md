@@ -66,6 +66,8 @@ cmake --build build -j
 
 [命名模板](docs/TEMPLATES.md) 支持一次解析、多次提交，每个任务独立执行。
 
+[调度与背压](docs/SCHEDULER.md) 介绍批量入队、队列指标和四线程压测。
+
 C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开发包并加上
 `-DNEBULABT_WITH_GROOT2=ON` 可启用实时视图。BehaviorTree.CPP 4.11 已 vendored 于
 `third_party/`，构建零网络；`-DNEBULABT_BT_CPP_VENDOR=OFF` 可改用系统安装版本。**平台为 Linux / POSIX**
