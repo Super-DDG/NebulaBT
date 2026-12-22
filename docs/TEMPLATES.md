@@ -37,7 +37,7 @@ ctest --test-dir build/release -R nebulabt_templates --output-on-failure
 ./build/release/benchmarks/nebulabt_templates_bench
 ```
 
-同一引擎开启后台调度，关闭终态黑板保留。四节点树两条提交路径各预热 100 次，再各测 5,000 次，每轮交换顺序，单次等待任务完成后才提交下一次。JSON 单独列出准备耗时 prepare_us。其余指标以调用提交接口前为起点，单位为微秒，报告 P50、P95 和 P99。
+同一引擎开启后台调度，关闭日志输出和终态黑板保留。四节点树两条提交路径各预热 100 次，再各测 5,000 次，每轮交换顺序，单次等待任务完成后才提交下一次。JSON 单独列出准备耗时 prepare_us。其余指标以调用提交接口前为起点，单位为微秒，报告 P50、P95 和 P99。
 
 | 字段 | 终点 |
 | --- | --- |

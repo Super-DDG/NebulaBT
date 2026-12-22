@@ -42,6 +42,7 @@ int main() {
   const std::string xml =
       R"(<root BTCPP_format="4"><BehaviorTree ID="Main"><Sequence><Probe/><AlwaysSuccess/><AlwaysSuccess/></Sequence></BehaviorTree></root>)";
   Engine engine;
+  engine.setLogger([](LogLevel, const std::string&) {});
   auto probe = std::make_shared<Probe>();
   engine.registerAction("Probe", probe);
   EngineLimits limits;
