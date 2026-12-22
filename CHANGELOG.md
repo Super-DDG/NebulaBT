@@ -3,6 +3,10 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.0-rc.1] - Unreleased
+
+- M10.1 adds Core, Lite and Full build profiles. Full remains the default. CMake consumers can require Runtime, StudioRecorder, StudioServer or StudioUI and inspect nebulabt_PROFILE.
+
 ## [1.17.5-rc.1] - Unreleased
 
 - M09.6 adds plugin project generation, manifest and dependency checks, and offline Studio plugin groups with typed port validation and workspace persistence.

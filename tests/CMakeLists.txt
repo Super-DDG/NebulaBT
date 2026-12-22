@@ -96,10 +96,12 @@ if(UNIX)
   set_tests_properties(nebulabt_group_recovery PROPERTIES TIMEOUT 60)
 endif()
 
-add_executable(nebulabt_studio test_studio.cpp)
-target_link_libraries(nebulabt_studio PRIVATE nebulabt::nebulabt)
-add_test(NAME nebulabt_studio COMMAND nebulabt_studio)
-set_tests_properties(nebulabt_studio PROPERTIES TIMEOUT 45)
+if(NEBULABT_RECORDER)
+  add_executable(nebulabt_studio test_studio.cpp)
+  target_link_libraries(nebulabt_studio PRIVATE nebulabt::nebulabt)
+  add_test(NAME nebulabt_studio COMMAND nebulabt_studio)
+  set_tests_properties(nebulabt_studio PROPERTIES TIMEOUT 45)
+endif()
 
 # End-to-end consumer invoked by studio_workspace.py with a generated fixture.
 add_executable(nebulabt_studio_group studio_group.cpp)

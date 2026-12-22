@@ -260,3 +260,11 @@ jobs:
           aarch64-linux-gnu-size cross/embedded_board
           qemu-aarch64 -L /usr/aarch64-linux-gnu cross/embedded_board
           qemu-aarch64 -L /usr/aarch64-linux-gnu cross/tests/nebulabt_board_io
+
+  build-profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Core, Lite and Full packages, telemetry and device sizes
+        run: python3 tests/test_profiles.py

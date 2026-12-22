@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nebulabt VERSION 1.17.5 LANGUAGES CXX)
+project(nebulabt VERSION 1.18.0 LANGUAGES CXX)
 set(NEBULABT_VERSION_SUFFIX "-rc.1")
 include(cmake/CheckVersion.cmake)
 
@@ -22,6 +22,10 @@ option(NEBULABT_WITH_YAML "Support pack.yaml manifests via yaml-cpp" OFF)
 # Groot2 实时可视化(M7):BT.CPP 编译期开启 BTCPP_GROOT_INTERFACE 才有
 # Groot2Publisher 符号(需 ZeroMQ)。选项必须在 FetchContent 之前声明
 option(NEBULABT_WITH_GROOT2 "Enable Groot2 live visualization (needs ZeroMQ)" OFF)
+
+option(NEBULABT_WITH_STUDIO "Build the Linux read-only telemetry server" ON)
+option(NEBULABT_EMBED_STUDIO_UI "Also serve Studio HTML from the runtime" ON)
+include(cmake/Profiles.cmake)
 
 # 消毒器(测试加固):address | undefined | thread | 组合(逗号分隔)
 #   cmake -S . -B build-asan -DNEBULABT_SANITIZE=address
@@ -117,7 +121,6 @@ add_library(nebulabt
   src/core/events.cpp
   src/core/task_group.cpp
   src/core/group_store.cpp
-  src/core/studio.cpp
   src/core/group_persistence.cpp
   src/core/signals.cpp
   src/core/bridge_node.cpp
@@ -136,6 +139,12 @@ add_library(nebulabt
   src/nodes/switch_n.cpp
   src/nodes/while_loop.cpp)
 add_library(nebulabt::nebulabt ALIAS nebulabt)
+
+if(NEBULABT_RECORDER)
+  target_sources(nebulabt PRIVATE src/core/studio.cpp)
+else()
+  target_compile_definitions(nebulabt INTERFACE NEBULABT_NO_STUDIO_RECORDER)
+endif()
 
 target_include_directories(nebulabt PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -245,20 +254,18 @@ install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/nebulabt-embed.cmake"
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/nebulabt)
 
-option(NEBULABT_WITH_STUDIO "Build the Linux read-only telemetry server" ON)
-option(NEBULABT_EMBED_STUDIO_UI "Also serve Studio HTML from the runtime" ON)
 target_sources(nebulabt PRIVATE src/core/studio_server.cpp)
-if(NEBULABT_WITH_STUDIO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  if(NEBULABT_EMBED_STUDIO_UI)
-    target_compile_definitions(nebulabt PRIVATE NEBULABT_STUDIO_UI)
+if(NEBULABT_SERVER)
+  if(NEBULABT_UI)
+    set_property(SOURCE src/core/studio_server.cpp APPEND PROPERTY COMPILE_DEFINITIONS NEBULABT_STUDIO_UI)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS studio/studio.html)
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/studio.html" STUDIO_HTML)
     configure_file(tools/studio_template.hpp.in embedded/studio_template.hpp @ONLY)
-    target_include_directories(nebulabt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/embedded")
+    set_property(SOURCE src/core/studio_server.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}/embedded")
   endif()
-  target_compile_definitions(nebulabt PRIVATE NEBULABT_EMBED_STUDIO)
+  set_property(SOURCE src/core/studio_server.cpp APPEND PROPERTY COMPILE_DEFINITIONS NEBULABT_EMBED_STUDIO)
 endif()
-if(NEBULABT_BUILD_EXAMPLES AND NEBULABT_WITH_STUDIO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(NEBULABT_BUILD_EXAMPLES AND NEBULABT_SERVER)
   add_executable(studio_host examples/studio_host.cpp)
   target_link_libraries(studio_host PRIVATE nebulabt::nebulabt)
 endif()

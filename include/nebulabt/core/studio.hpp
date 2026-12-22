@@ -14,6 +14,7 @@ struct StudioOptions {
   /// Publish registered action names and port signatures, never descriptions or defaults.
   bool publish_action_models = false;
 };
+#ifndef NEBULABT_NO_STUDIO_RECORDER
 /// One recorder per engine. Serialize access on the host, outside scheduler callbacks.
 class StudioRecorder {
 public:
@@ -35,4 +36,5 @@ private:
   std::deque<nlohmann::json> frames_;
   uint64_t dropped_ = 0;
 };
+#endif
 } // namespace nebulabt

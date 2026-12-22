@@ -140,6 +140,8 @@ cmake --build build -j
 (cd build && ctest --output-on-failure)
 ```
 
+See [build profiles](docs/PROFILES.md) for Core (runtime), Lite (standalone Studio connection) and Full (default with CLI and embedded UI).
+
 Use C++17 and CMake 3.16+. Fresh builds disable Groot2 and YAML by default.
 For live views, install ZeroMQ development files and configure with
 `-DNEBULABT_WITH_GROOT2=ON`. BehaviorTree.CPP 4.11 is vendored in
