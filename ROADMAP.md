@@ -34,6 +34,7 @@ The current candidate is 1.18.1-rc.1. CMake uses the numeric version 1.18.1.
 | M10.2 | 1.18.1 | Runtime memory | Compare 1–10,000 active tasks and release phases across all profiles, isolate XML documents and trim retained snapshots immediately |
 | M10.3 | 1.18.2 | Prepared task templates | Reuse parsed XML, isolate instances and track submission, first action and completion latency |
 | M10.4 | 1.18.3 | Scheduler throughput | Batch admission, queue metrics, timer isolation and four-producer stress tests |
+| M10.5 | 1.18.4 | Engine pool | Optional parallel task execution, worker affinity, isolated factories and scaling benchmarks |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
 | M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |
 

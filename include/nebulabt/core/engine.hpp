@@ -158,6 +158,8 @@ public:
 
   /// Copy active handles in task ID order. Each handle remains valid after completion.
   std::vector<TaskHandle> activeTasks() const;
+  /// Snapshot without copying or sorting handles.
+  size_t activeTaskCount() const;
 
   /// Replace the lifecycle observer. Runs on the scheduler outside engine locks.
   /// Keep callbacks short and never wait for another task. Pass {} to unsubscribe.

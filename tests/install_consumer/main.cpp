@@ -1,3 +1,4 @@
+#include <nebulabt/core/engine_pool.hpp>
 #include <nebulabt/adapters/game.hpp>
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/version.hpp>
@@ -41,6 +42,9 @@ int main() {
   if (!engine.activeTasks().empty() || task.snapshot().at("outcome_code") != "SUCCESS") return 2;
   if (engine.resourceSnapshot()["resources"]["io"]["used_units"] != 0) return 4;
   const auto xml = R"(<root BTCPP_format="4"><BehaviorTree ID="child"><AlwaysSuccess/></BehaviorTree></root>)";
+  nebulabt::EnginePool engines(2, [xml](nebulabt::Engine& e, size_t) { e.prepareTemplate("test", xml); });
+  auto routed = engines.submitTemplate("test", {}, 1);
+  if (!routed.task || routed.worker != 1 || routed.task.wait() != nebulabt::TaskState::Succeeded) return 11;
   auto group = engine.submitGroup({{{"first", xml}, {"second", xml, {"first"}}}});
   if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
   nebulabt::GroupRecovery recovery{nebulabt::fileGroupStore(""), "installed"};

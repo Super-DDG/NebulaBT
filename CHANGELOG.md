@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.4-rc.1] - Unreleased
+
+- M10.5 introduces an optional EnginePool for prepared templates. Independent engines run tasks in parallel with logical worker affinity and per-worker metrics.
+- Route declared resource and deduplication requests through worker zero. The existing Engine and virtual-clock APIs retain their scheduling behavior.
+- Exercise the installed SDK and compare throughput at 1, 2, 4 and 8 workers.
+
 ## [1.18.3-rc.1] - Unreleased
 
 - M10.4 adds Scheduler::postBatch, bounded whole-batch admission and queue statistics. Rebuild consumers of Scheduler and SchedulerStats after upgrading.

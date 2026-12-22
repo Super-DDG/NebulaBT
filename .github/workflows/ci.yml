@@ -62,6 +62,8 @@ jobs:
         run: timeout 90s ./build/benchmarks/nebulabt_templates_bench
       - name: Stress four producers with up to 100000 tasks
         run: timeout 180s ./build/benchmarks/nebulabt_scheduler_bench
+      - name: Compare 1, 2, 4 and 8 engine workers
+        run: timeout 180s ./build/benchmarks/nebulabt_engine_pool_bench
 
       - name: Test installed package
         run: |
@@ -205,8 +207,8 @@ jobs:
         shell: bash
         run: |
           cmake --preset dev
-          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp benchmarks/bench_game.cpp benchmarks/bench_memory.cpp benchmarks/bench_templates.cpp benchmarks/bench_scheduler.cpp examples/embedded_board.cpp examples/adapter_plugin.cpp tools/studio.cpp tools/plugin.cpp tests/test_{lifecycle,executor,adapter,ros2,game,embedded,memory,templates,scheduler_batch,resource_policy,events,task_group,group_recovery,studio}.cpp)
-          clang-format-18 --dry-run --Werror include/nebulabt/adapters/embedded.hpp include/nebulabt/adapters/game.hpp include/nebulabt/core/frame.hpp include/nebulabt/adapters/cloud.hpp examples/cloud/main.cpp include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
+          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,engine_pool,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp benchmarks/bench_game.cpp benchmarks/bench_memory.cpp benchmarks/bench_templates.cpp benchmarks/bench_scheduler.cpp benchmarks/bench_engine_pool.cpp examples/embedded_board.cpp examples/adapter_plugin.cpp tools/studio.cpp tools/plugin.cpp tests/test_{lifecycle,executor,engine_pool,adapter,ros2,game,embedded,memory,templates,scheduler_batch,resource_policy,events,task_group,group_recovery,studio}.cpp)
+          clang-format-18 --dry-run --Werror include/nebulabt/core/engine_pool.hpp include/nebulabt/adapters/embedded.hpp include/nebulabt/adapters/game.hpp include/nebulabt/core/frame.hpp include/nebulabt/adapters/cloud.hpp examples/cloud/main.cpp include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"
 
   ros2-jazzy:

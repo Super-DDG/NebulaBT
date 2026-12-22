@@ -147,6 +147,8 @@ See [build profiles](docs/PROFILES.md) for Core (runtime), Lite (standalone Stud
 
 [Scheduler and backpressure](docs/SCHEDULER.md) covers batch admission, telemetry and four-producer benchmarks.
 
+[EnginePool](docs/ENGINE_POOL.md) runs independent templates on multiple scheduler threads with optional worker affinity.
+
 Use C++17 and CMake 3.16+. Fresh builds disable Groot2 and YAML by default.
 For live views, install ZeroMQ development files and configure with
 `-DNEBULABT_WITH_GROOT2=ON`. BehaviorTree.CPP 4.11 is vendored in

@@ -949,6 +949,11 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   return TaskHandle(ctx, core_);
 }
 
+size_t Engine::activeTaskCount() const {
+  std::lock_guard<std::mutex> lock(core_->mu);
+  return core_->active.size();
+}
+
 std::vector<TaskHandle> Engine::activeTasks() const {
   std::vector<TaskHandle> handles;
   {
