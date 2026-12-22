@@ -1,5 +1,6 @@
 # 性能基准
 
+新增 [M10.2 运行时内存矩阵](MEMORY.md)，可单独测量任务运行、取消、释放和引擎销毁阶段。
 `benchmarks/bench_core.cpp` 的实测基线。复现:
 
 ```bash

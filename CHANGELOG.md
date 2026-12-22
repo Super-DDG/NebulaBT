@@ -3,6 +3,12 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.1-rc.1] - Unreleased
+
+- M10.2 releases parsed XML after each creation attempt and retains only referenced node manifests per tree. Include required subtrees explicitly in each submission.
+- Reducing max_retained_blackboards immediately drops the oldest completed snapshots. Setting it to zero clears history even if no more tasks finish.
+- Add a Linux process memory benchmark and per-profile JSON Lines CI reports.
+
 ## [1.18.0-rc.1] - Unreleased
 
 - M10.1 adds Core, Lite and Full build profiles. Full remains the default. CMake consumers can require Runtime, StudioRecorder, StudioServer or StudioUI and inspect nebulabt_PROFILE.

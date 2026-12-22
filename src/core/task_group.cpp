@@ -244,10 +244,7 @@ TaskGroupHandle Engine::submitGroupImpl(TaskGroup group, const GroupRecovery* re
     auto& tree = run->nodes[i].tree;
     const auto& task = run->plan.tasks[i];
     try {
-      {
-        std::lock_guard<std::mutex> lock(core_->create_mu);
-        tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromText(task.xml));
-      }
+      tree = core_->createTree(task.xml, detail::EngineCore::TreeSource::Text);
       auto errors = validateTask(*tree, task.spec);
       if (!errors.empty())
         return TaskGroupHandle(task.name + ": " + errors.front());

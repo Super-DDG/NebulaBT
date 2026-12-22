@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.18.0-rc.1. CMake uses the numeric version 1.18.0.
+The current candidate is 1.18.1-rc.1. CMake uses the numeric version 1.18.1.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ The current candidate is 1.18.0-rc.1. CMake uses the numeric version 1.18.0.
 | M09.6 | 1.17.5 | Plugin tooling | Generate a C++ plugin, check a dependency graph and round-trip its catalog in Studio |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
 | M10.1 | 1.18.0 | Core / Lite / Full builds | Verify installed components, telemetry, embedded UI and device binary size per profile |
+| M10.2 | 1.18.1 | Runtime memory | Compare 1–10,000 active tasks and release phases across all profiles, isolate XML documents and trim retained snapshots immediately |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
 | M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |
 

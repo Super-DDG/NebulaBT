@@ -200,7 +200,7 @@ jobs:
         shell: bash
         run: |
           cmake --preset dev
-          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp benchmarks/bench_game.cpp examples/embedded_board.cpp examples/adapter_plugin.cpp tools/studio.cpp tools/plugin.cpp tests/test_{lifecycle,executor,adapter,ros2,game,embedded,resource_policy,events,task_group,group_recovery,studio}.cpp)
+          units=(src/core/{journal_host,compensation,pack_router,lifecycle,executor,adapter,resource_queue,resource_policy,events,task_group,group_store,group_persistence,studio}.cpp benchmarks/bench_game.cpp benchmarks/bench_memory.cpp examples/embedded_board.cpp examples/adapter_plugin.cpp tools/studio.cpp tools/plugin.cpp tests/test_{lifecycle,executor,adapter,ros2,game,embedded,memory,resource_policy,events,task_group,group_recovery,studio}.cpp)
           clang-format-18 --dry-run --Werror include/nebulabt/adapters/embedded.hpp include/nebulabt/adapters/game.hpp include/nebulabt/core/frame.hpp include/nebulabt/adapters/cloud.hpp examples/cloud/main.cpp include/nebulabt/adapters/ros2.hpp examples/ros2/main.cpp include/nebulabt/sdk/adapter.hpp "${units[@]}"
           clang-tidy-18 -p build/dev "${units[@]}"
 
@@ -268,3 +268,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify Core, Lite and Full packages, telemetry and device sizes
         run: python3 tests/test_profiles.py
+        env:
+          NEBULABT_MEMORY_REPORT: ${{ runner.temp }}/memory.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-memory
+          if-no-files-found: error
+          path: ${{ runner.temp }}/memory.jsonl

@@ -1,5 +1,6 @@
 """Linux package and runtime checks. Reuse one build tree to catch stale cached options."""
 import http.client
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -42,6 +43,7 @@ def exercise(build, temp):
     bad = subprocess.run(["cmake", "-S", ".", "-B", build, "-DNEBULABT_PROFILE=Cor"],
                          capture_output=True, text=True)
     assert bad.returncode and "Unknown NEBULABT_PROFILE" in bad.stderr
+    measurements = []
     for profile in ("Core", "Lite", "Full"):
         prefix = temp / profile
         client = temp / (profile + "-client")
@@ -68,12 +70,22 @@ def exercise(build, temp):
             "-DCMAKE_BUILD_TYPE=MinSizeRel")
         run("cmake", "--build", client, "-j", jobs)
         run(client / "nebulabt_install_consumer")
+        matrix = subprocess.check_output(
+            [sys.executable, "benchmarks/memory_matrix.py", client / "profile_memory"], text=True)
+        rows = [json.loads(line) for line in matrix.splitlines()]
+        assert len(rows) == 8 and all(row["profile"] == profile for row in rows)
+        measurements.extend(rows)
+        print(matrix, end="", flush=True)
         device = client / "profile_device"
         run(device)
         if profile != "Core":
             verify_server(client / "profile_server", profile == "Full")
         run("strip", device)
         print(f"{profile} stripped_device_bytes={device.stat().st_size}", flush=True)
+
+    report = os.environ.get("NEBULABT_MEMORY_REPORT")
+    if report:
+        Path(report).write_text("".join(json.dumps(row) + "\n" for row in measurements))
 
 
 if __name__ == "__main__":

@@ -62,6 +62,7 @@ cmake --build build -j
 ```
 
 [构建档位](docs/PROFILES.md) 提供 Core 纯运行时、Lite 独立 Studio 连接和 Full 完整工具链。默认使用 Full。
+[运行时内存基准](docs/MEMORY.md) 对比三档构建、万任务运行和释放句柄后的内存。
 
 C++17、CMake 3.16+。新构建默认关闭 Groot2 和 YAML。安装 ZeroMQ 开发包并加上
 `-DNEBULABT_WITH_GROOT2=ON` 可启用实时视图。BehaviorTree.CPP 4.11 已 vendored 于
@@ -155,7 +156,7 @@ for (const auto& task : engine.activeTasks()) {
 
 ## 状态
 
-默认配置注册 28 项 CTest，涵盖单测、并发压测、
+默认配置注册 29 项 CTest，涵盖单测、并发压测、
 CLI 冒烟、嵌入树、200 轮随机崩溃/恢复性质测试、fork + `SIGKILL`
 进程恢复，以及任务调度与续写回归。历史行覆盖约 90%
 ([报告](docs/coverage.md)),性能基线已记录(单次 tick ~630ns,

@@ -54,7 +54,7 @@ struct EngineLimits {
   /// 明确不接受树内循环的部署关闭)
   uint64_t fallback_tick_ms = 50;
   /// 跨任务黑板继承(M9):终态任务的黑板快照保留条数(0 = 关闭)。
-  /// 超限按提交顺序淘汰最旧;TaskSpec::inherit_blackboard_from 消费
+  /// 降低上限立即按完成顺序淘汰最旧快照;TaskSpec::inherit_blackboard_from 消费
   size_t max_retained_blackboards = 64;
   /// Maximum number of retained signal keys (0 = unlimited).
   size_t max_signal_keys = 256;

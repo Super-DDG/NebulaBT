@@ -43,6 +43,38 @@ std::string generateTaskId() {
          std::to_string(counter.fetch_add(1));
 }
 
+std::shared_ptr<BT::Tree> EngineCore::createTree(const std::string& source, TreeSource kind) {
+  std::lock_guard<std::mutex> lock(create_mu);
+  // A submission owns its XML (including explicit includes), never the previous
+  // submission's tree IDs. Clear failed parses as well as successful ones.
+  std::shared_ptr<BT::Tree> tree;
+  try {
+    tree = std::make_shared<BT::Tree>(kind == TreeSource::File
+        ? factory.createTreeFromFile(source) : factory.createTreeFromText(source));
+  } catch (...) {
+    factory.clearRegisteredBehaviorTrees();
+    throw;
+  }
+  factory.clearRegisteredBehaviorTrees();
+
+  // BT.CPP copies the entire factory registry into each instance. Keep entries
+  // referenced by any subtree. Erasing other elements does not move live manifests.
+  std::set<std::string> used;
+  for (const auto& subtree : tree->subtrees) {
+    for (const auto& node : subtree->nodes) {
+      used.insert(node->registrationName());
+      const auto* manifest = static_cast<const BT::TreeNode&>(*node).config().manifest;
+      if (manifest) used.insert(manifest->registration_ID);
+    }
+  }
+  for (auto it = tree->manifests.begin(); it != tree->manifests.end();) {
+    if (used.count(it->first)) ++it;
+    else it = tree->manifests.erase(it);
+  }
+  tree->manifests.rehash(0);
+  return tree;
+}
+
 bool needsNativeWakePolling(const BT::Tree& tree) {
   for (const auto& subtree : tree.subtrees) {
     for (const auto& node : subtree->nodes) {
@@ -295,9 +327,7 @@ TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
   }
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器非并发安全
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromText(xmlText));
+    tree = core_->createTree(xmlText, detail::EngineCore::TreeSource::Text);
   } catch (const std::exception& e) {
     const std::string reason = "create tree failed: " + std::string(e.what());
     core_->logf(LogLevel::Error, reason);
@@ -323,9 +353,7 @@ TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec,
   }
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器非并发安全
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromFile(xmlPath));
+    tree = core_->createTree(xmlPath, detail::EngineCore::TreeSource::File);
   } catch (const std::exception& e) {
     const std::string reason = "create tree failed: " + std::string(e.what());
     core_->logf(LogLevel::Error, reason);
@@ -391,8 +419,7 @@ void Engine::loadPack(const std::string& manifestDir) {
                              task.tree + ".xml";
     std::shared_ptr<BT::Tree> tree;
     try {
-      std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器
-      tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromFile(path));
+      tree = core_->createTree(path, detail::EngineCore::TreeSource::File);
     } catch (const std::exception& e) {
       throw std::runtime_error("loadPack[" + manifest.name + " v" +
                                manifest.version + "] task '" + taskType +
@@ -510,11 +537,7 @@ std::string Engine::checkRecoveryPack(const nlohmann::json& journal) const {
     }
     const auto& spec = entry->manifest.tasks.at(source.type);
     const auto path = entry->dir + "/" + entry->manifest.trees_dir + "/" + spec.tree + ".xml";
-    std::shared_ptr<BT::Tree> tree;
-    {
-      std::lock_guard<std::mutex> lock(core_->create_mu);
-      tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromFile(path));
-    }
+    auto tree = core_->createTree(path, detail::EngineCore::TreeSource::File);
     std::vector<std::string> errors;
     const auto defs = parseSlotSchema(spec.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
@@ -570,9 +593,7 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
   std::vector<std::string> errors;
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromText(xmlText));
+    tree = core_->createTree(xmlText, detail::EngineCore::TreeSource::Text);
   } catch (const std::exception& e) {
     errors.push_back(std::string("parse error: ") + e.what());
     return errors;
@@ -586,9 +607,14 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
 }
 
 void Engine::setLimits(const EngineLimits& limits) {
+  // Transfer ownership under the lock, free potentially large JSON snapshots outside it.
+  decltype(core_->retained_blackboards) evicted;
   {
     std::lock_guard<std::mutex> lk(core_->mu);
     core_->limits = limits;
+    auto& history = core_->retained_blackboards;
+    while (history.size() > limits.max_retained_blackboards)
+      evicted.insert(history.extract(history.begin()));
     core_->trimEventsLocked();
     core_->fallback_tick_ms = limits.fallback_tick_ms;
   }

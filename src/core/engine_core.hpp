@@ -52,6 +52,8 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   // 的 _p->parser),并发 createTreeFromText/FromFile 会竞争它——库未
   // 插桩,TSan/ASan 不可见;并发压测实证(Ok 任务偶发 FAILED)
   std::mutex create_mu;
+  enum class TreeSource { Text, File };
+  std::shared_ptr<BT::Tree> createTree(const std::string& source, TreeSource kind);
   std::set<std::string> registered_actions; // guarded by create_mu
   std::map<std::string, AdapterInfo> adapters; // guarded by create_mu
   std::unordered_map<std::string, std::shared_ptr<TaskContext>> active;
@@ -146,7 +148,7 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
 
   // ---- 跨任务黑板继承(M9)----
   /// 终态任务的黑板快照(order -> {task_id, snapshot}),mu 保护;
-  /// 容量 limits.max_retained_blackboards(0 = 不捕获),按提交顺序淘汰
+  /// 容量 limits.max_retained_blackboards(0 = 不捕获),按完成顺序淘汰
   std::map<uint64_t, std::pair<std::string, nlohmann::json>> retained_blackboards;
   uint64_t retained_order = 0;
   /// 提交前把 inherit_blackboard_from 指向的快照并入 spec.params
