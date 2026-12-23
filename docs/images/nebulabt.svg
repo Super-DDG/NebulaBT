@@ -1,12 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <title>NebulaBT</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="NebulaBT">
   <rect width="128" height="128" rx="26" fill="#030422"/>
-  <path d="M28 102V25m0 23h9l49 54h4V58" stroke="#fff" stroke-width="9" fill="none"/>
-  <path d="M75 40l15 18 15-18" stroke="#fff" stroke-width="6" fill="none"/>
+  <path d="M31 98V29m0 22h11l46 46h9V48" stroke="#fff" stroke-width="10" fill="none"/>
   <g fill="#030422" stroke="#00efd4" stroke-width="6">
-    <circle cx="28" cy="25" r="8"/><circle cx="28" cy="102" r="8"/>
-    <circle cx="90" cy="102" r="8"/>
-    <circle cx="75" cy="40" r="6"/><circle cx="105" cy="40" r="6"/>
+    <circle cx="31" cy="29" r="8"/><circle cx="31" cy="98" r="8"/>
+    <circle cx="97" cy="48" r="8"/><circle cx="97" cy="97" r="8"/>
   </g>
-  <path d="M90 10Q91 20 101 21Q91 22 90 32Q89 22 79 21Q89 20 90 10" fill="#ffa524"/>
+  <path d="M75 19Q77 31 89 33Q77 35 75 47Q73 35 61 33Q73 31 75 19" fill="#ffa524"/>
 </svg>
