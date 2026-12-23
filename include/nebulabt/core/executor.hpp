@@ -75,6 +75,13 @@ struct SchedulerStats {
   uint64_t max_action_start_ms = 0;
   uint64_t slow_starts = 0;
   uint64_t current_job_ms = 0;
+  /// Counted queue only. Dispatch totals also include internal work.
+  uint64_t pending_jobs = 0;
+  uint64_t peak_pending_jobs = 0;
+  uint64_t pending_timers = 0;
+  uint64_t dispatched_jobs = 0;
+  uint64_t fired_timers = 0;
+  uint64_t rejected_jobs = 0;
 };
 
 } // namespace nebulabt

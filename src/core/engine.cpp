@@ -15,6 +15,7 @@
 #include "nebulabt/nodes/while_loop.hpp"
 
 #include <behaviortree_cpp/blackboard.h>
+#include <behaviortree_cpp/xml_parsing.h>
 #include <behaviortree_cpp/behavior_tree.h>
 #ifndef NEBULABT_NO_GROOT2
 #include <behaviortree_cpp/loggers/groot2_publisher.h>
@@ -41,6 +42,64 @@ std::string generateTaskId() {
                       .count();
   return "task-" + std::to_string(ms) + "-" +
          std::to_string(counter.fetch_add(1));
+}
+
+// XMLParser bypasses the factory wrapper. Give each tree ownership of just
+// its referenced manifests so even a retained handle can outlive the factory.
+static std::shared_ptr<BT::Tree> instantiatePrepared(BT::Parser& parser,
+                                                     BT::BehaviorTreeFactory& factory) {
+  auto board = BT::Blackboard::create();
+  board->setPolymorphicCastRegistry(factory.polymorphicCastRegistryPtr());
+  auto tree = std::make_shared<BT::Tree>(parser.instantiateTree(board, {}));
+  for (const auto& subtree : tree->subtrees) {
+    for (const auto& node : subtree->nodes) {
+      // BT.CPP 4.11 exposes only a const view of the mutable NodeConfig.
+      // Mirror Tree::remapManifestPointers before publishing this new tree.
+      auto& config = const_cast<BT::NodeConfig&>(static_cast<const BT::TreeNode&>(*node).config());
+      if (auto* manifest = config.manifest) {
+        auto entry = tree->manifests.try_emplace(manifest->registration_ID, *manifest);
+        config.manifest = &entry.first->second;
+      }
+    }
+  }
+  return tree;
+}
+
+std::shared_ptr<BT::Tree> EngineCore::createTree(const std::string& source, TreeSource kind) {
+  std::lock_guard<std::mutex> lock(create_mu);
+  if (kind == TreeSource::Prepared) {
+    auto it = templates.find(source);
+    if (it == templates.end()) throw std::invalid_argument("unknown template: " + source);
+    return instantiatePrepared(*it->second, factory);
+  }
+  // A submission owns its XML (including explicit includes), never the previous
+  // submission's tree IDs. Clear failed parses as well as successful ones.
+  std::shared_ptr<BT::Tree> tree;
+  try {
+    tree = std::make_shared<BT::Tree>(kind == TreeSource::File
+        ? factory.createTreeFromFile(source) : factory.createTreeFromText(source));
+  } catch (...) {
+    factory.clearRegisteredBehaviorTrees();
+    throw;
+  }
+  factory.clearRegisteredBehaviorTrees();
+
+  // BT.CPP copies the entire factory registry into each instance. Keep entries
+  // referenced by any subtree. Erasing other elements does not move live manifests.
+  std::set<std::string> used;
+  for (const auto& subtree : tree->subtrees) {
+    for (const auto& node : subtree->nodes) {
+      used.insert(node->registrationName());
+      const auto* manifest = static_cast<const BT::TreeNode&>(*node).config().manifest;
+      if (manifest) used.insert(manifest->registration_ID);
+    }
+  }
+  for (auto it = tree->manifests.begin(); it != tree->manifests.end();) {
+    if (used.count(it->first)) ++it;
+    else it = tree->manifests.erase(it);
+  }
+  tree->manifests.rehash(0);
+  return tree;
 }
 
 bool needsNativeWakePolling(const BT::Tree& tree) {
@@ -289,15 +348,38 @@ void Engine::registerAction(const std::string& registrationId,
   core_->registered_actions.insert(registrationId);
 }
 
+void Engine::prepareTemplate(const std::string& name, const std::string& xmlText) {
+  if (name.empty()) throw std::invalid_argument("empty template name");
+  std::lock_guard<std::mutex> lock(core_->create_mu);
+  auto parser = std::make_shared<BT::XMLParser>(core_->factory);
+  parser->loadFromText(xmlText);
+  // Resolve subtree references and ports before replacing a working definition.
+  detail::instantiatePrepared(*parser, core_->factory);
+  core_->templates.insert_or_assign(name, std::move(parser));
+}
+
+bool Engine::removeTemplate(const std::string& name) {
+  std::lock_guard<std::mutex> lock(core_->create_mu);
+  return core_->templates.erase(name) != 0;
+}
+
+TaskHandle Engine::submitTemplate(const std::string& name, TaskSpec spec) {
+  return submitXml(name, std::move(spec), true);
+}
+
 TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
+  return submitXml(xmlText, std::move(spec), false);
+}
+
+TaskHandle Engine::submitXml(const std::string& source, TaskSpec spec, bool prepared,
+                             detail::EngineCore* history) {
   if (spec.task_id.empty()) {
     spec.task_id = detail::generateTaskId();
   }
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器非并发安全
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromText(xmlText));
+    using Source = detail::EngineCore::TreeSource;
+    tree = core_->createTree(source, prepared ? Source::Prepared : Source::Text);
   } catch (const std::exception& e) {
     const std::string reason = "create tree failed: " + std::string(e.what());
     core_->logf(LogLevel::Error, reason);
@@ -308,7 +390,7 @@ TaskHandle Engine::submitFromText(const std::string& xmlText, TaskSpec spec) {
     return TaskHandle("validation failed (" + std::to_string(errors.size()) +
                       " error(s), first: " + errors.front() + ")");
   }
-  return submitTree(core_, std::move(tree), std::move(spec));
+  return submitTree(core_, std::move(tree), std::move(spec), {}, {}, false, {}, history);
 }
 
 TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec) {
@@ -323,9 +405,7 @@ TaskHandle Engine::submitFromFile(const std::string& xmlPath, TaskSpec spec,
   }
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器非并发安全
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromFile(xmlPath));
+    tree = core_->createTree(xmlPath, detail::EngineCore::TreeSource::File);
   } catch (const std::exception& e) {
     const std::string reason = "create tree failed: " + std::string(e.what());
     core_->logf(LogLevel::Error, reason);
@@ -391,8 +471,7 @@ void Engine::loadPack(const std::string& manifestDir) {
                              task.tree + ".xml";
     std::shared_ptr<BT::Tree> tree;
     try {
-      std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器
-      tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromFile(path));
+      tree = core_->createTree(path, detail::EngineCore::TreeSource::File);
     } catch (const std::exception& e) {
       throw std::runtime_error("loadPack[" + manifest.name + " v" +
                                manifest.version + "] task '" + taskType +
@@ -510,11 +589,7 @@ std::string Engine::checkRecoveryPack(const nlohmann::json& journal) const {
     }
     const auto& spec = entry->manifest.tasks.at(source.type);
     const auto path = entry->dir + "/" + entry->manifest.trees_dir + "/" + spec.tree + ".xml";
-    std::shared_ptr<BT::Tree> tree;
-    {
-      std::lock_guard<std::mutex> lock(core_->create_mu);
-      tree = std::make_shared<BT::Tree>(core_->factory.createTreeFromFile(path));
-    }
+    auto tree = core_->createTree(path, detail::EngineCore::TreeSource::File);
     std::vector<std::string> errors;
     const auto defs = parseSlotSchema(spec.schema, errors);
     detail::validateTreeKeys(*tree, defs, errors);
@@ -570,9 +645,7 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
   std::vector<std::string> errors;
   std::shared_ptr<BT::Tree> tree;
   try {
-    std::lock_guard<std::mutex> lk(core_->create_mu);  // BT.CPP 共享解析器
-    tree = std::make_shared<BT::Tree>(
-        core_->factory.createTreeFromText(xmlText));
+    tree = core_->createTree(xmlText, detail::EngineCore::TreeSource::Text);
   } catch (const std::exception& e) {
     errors.push_back(std::string("parse error: ") + e.what());
     return errors;
@@ -586,9 +659,14 @@ std::vector<std::string> Engine::validate(const std::string& xmlText,
 }
 
 void Engine::setLimits(const EngineLimits& limits) {
+  // Transfer ownership under the lock, free potentially large JSON snapshots outside it.
+  decltype(core_->retained_blackboards) evicted;
   {
     std::lock_guard<std::mutex> lk(core_->mu);
     core_->limits = limits;
+    auto& history = core_->retained_blackboards;
+    while (history.size() > limits.max_retained_blackboards)
+      evicted.insert(history.extract(history.begin()));
     core_->trimEventsLocked();
     core_->fallback_tick_ms = limits.fallback_tick_ms;
   }
@@ -634,7 +712,7 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
                               std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                               const std::string& packName,
                               const std::string& packVersion, bool fromFile,
-                              std::function<void(TaskState)> joined) {
+                              std::function<void(TaskState)> joined, detail::EngineCore* history) {
   std::optional<std::pair<std::string, size_t>> inheritedInfo;
   if (spec.resume_journal.is_null()) spec.resume_journal = nlohmann::json::array();
   if (!spec.resume_journal.is_array()) return TaskHandle("resume_journal must be an array");
@@ -659,7 +737,7 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   // 跨任务黑板继承(M9):先并入历史快照再校验/注入(params 同键覆盖)
   if (!spec.inherit_blackboard_from.empty()) {
     size_t inheritedKeys = 0;
-    const auto inheritError = core_->mergeInheritedBlackboard(spec, &inheritedKeys);
+    const auto inheritError = (history ? history : core_.get())->mergeInheritedBlackboard(spec, &inheritedKeys);
     if (!inheritError.empty()) return TaskHandle(inheritError);
     // 继承键与 params 同受 L1 校验(未声明/类型不符同样拒绝):
     // validateTask 在合并前已跑过,对合并后的 params 需补跑
@@ -817,11 +895,14 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   std::string rejectReason;
   {
     std::lock_guard<std::mutex> lk(core->mu);
+    std::unique_lock<std::mutex> poolLock, capacityLock;
+    detail::PoolState::Shard* shard = nullptr;
+    auto* pool = core->pool.get();
     if (core->shutting_down) {
       rejectReason = "engine is shutting down";
     } else if (policy != core->policy) {
       rejectReason = "scheduling configuration changed during submission";
-    } else if (core->active.count(spec.task_id)) {
+    } else if (!pool && core->active.count(spec.task_id)) {
       rejectReason = "task_id '" + spec.task_id + "' is already active";
     } else if (ctx->resumed && !ctx->recovery_id.empty() &&
                std::any_of(core->active.begin(), core->active.end(), [&](const auto& active) {
@@ -833,7 +914,17 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
       rejectReason = "max_active_tasks=" + std::to_string(core->limits.max_active_tasks) +
                      " reached";
     } else {
-      rejectReason = core->reserveTask(ctx);
+      if (pool) {
+        shard = &pool->shard(spec.task_id);
+        poolLock = std::unique_lock<std::mutex>(shard->mu);
+        if (pool->limit) capacityLock = std::unique_lock<std::mutex>(pool->capacity_mu);
+        if (pool->closed) rejectReason = "engine pool closed";
+        else if (shard->active.count(spec.task_id)) rejectReason = "duplicate active pool task ID";
+        else if (pool->limit && pool->active.load() >= pool->limit)
+          rejectReason = "pool active task limit reached";
+        if (!rejectReason.empty()) ++shard->rejected;
+      }
+      if (rejectReason.empty()) rejectReason = core->reserveTask(ctx);
     }
     if (rejectReason.empty()) {
       const auto watchdogMs = spec.watchdog_ms > 0 ? spec.watchdog_ms : core->watchdog_ms;
@@ -842,6 +933,9 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
           core->checkWatchdog(ctx, watchdogMs);
         }, true});
       }
+      // Stage the index before scheduling. Readers cannot see a rejected task.
+      if (shard)
+        shard->active.emplace(spec.task_id, detail::PoolState::Entry{core->worker_index, ctx});
       core->active.emplace(spec.task_id, ctx);
       if (!core->scheduler.postTask([core, ctx] {
             if (!ctx->inherited_from.empty()) {
@@ -858,9 +952,13 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
               core->dispatchResourceQueue();
             }
           }, std::move(timers), ctx->timers)) {
+        if (shard) shard->active.erase(spec.task_id);
         core->active.erase(spec.task_id);
         core->releaseTaskReservation(ctx);
         rejectReason = "scheduler queue full or stopped, or timer capacity exceeded";
+      } else if (pool) {
+        core->routing_load.store(core->active.size(), std::memory_order_relaxed);
+        pool->admitted();
       }
     }
   }
@@ -870,6 +968,11 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
     return TaskHandle(rejectReason);
   }
   return TaskHandle(ctx, core_);
+}
+
+size_t Engine::activeTaskCount() const {
+  std::lock_guard<std::mutex> lock(core_->mu);
+  return core_->active.size();
 }
 
 std::vector<TaskHandle> Engine::activeTasks() const {

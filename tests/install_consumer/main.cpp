@@ -1,3 +1,4 @@
+#include <nebulabt/core/engine_pool.hpp>
 #include <nebulabt/adapters/game.hpp>
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/version.hpp>
@@ -41,15 +42,29 @@ int main() {
   if (!engine.activeTasks().empty() || task.snapshot().at("outcome_code") != "SUCCESS") return 2;
   if (engine.resourceSnapshot()["resources"]["io"]["used_units"] != 0) return 4;
   const auto xml = R"(<root BTCPP_format="4"><BehaviorTree ID="child"><AlwaysSuccess/></BehaviorTree></root>)";
+  nebulabt::EnginePool engines(2, [xml](nebulabt::Engine& e, size_t) { e.prepareTemplate("test", xml); });
+  auto routed = engines.submitTemplate("test", {}, 1);
+  if (!routed.task || routed.worker != 1 || routed.task.wait() != nebulabt::TaskState::Succeeded) return 11;
+  engines.close();
+  if (!engines.waitIdle(std::chrono::seconds(2)) || !engines.stats().closed) return 12;
   auto group = engine.submitGroup({{{"first", xml}, {"second", xml, {"first"}}}});
   if (!group || group.waitFor(std::chrono::seconds(2)) != nebulabt::TaskState::Succeeded) return 5;
   nebulabt::GroupRecovery recovery{nebulabt::fileGroupStore(""), "installed"};
   if (engine.submitGroup({{{"bad-path", xml}}}, recovery)) return 6;
+#ifndef NEBULABT_NO_STUDIO_RECORDER
   nebulabt::StudioRecorder studio;
   studio.capture(engine, {{"example", group}});
   if (studio.report().at("frames").size() != 1) return 7;
   std::ostringstream capture;
   studio.stream(capture);
   if (nlohmann::json::parse(capture.str()).at("frames").size() != 1) return 8;
+#else
+  try {
+    engine.enableStudio(0);
+    return 10;
+  } catch (const std::runtime_error&) {
+    // Core retains the Engine entry point but has no server.
+  }
+#endif
   std::cout << "NebulaBT " << nebulabt::kVersion << " installed runtime OK\n";
 }

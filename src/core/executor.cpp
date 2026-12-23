@@ -245,6 +245,12 @@ SchedulerStats Engine::schedulerStats() const {
   auto& scheduler = core_->scheduler;
   std::lock_guard<std::mutex> lock(scheduler.mu_);
   SchedulerStats result;
+  result.pending_jobs = scheduler.pending_jobs_;
+  result.peak_pending_jobs = scheduler.peak_pending_jobs_;
+  result.pending_timers = scheduler.timers_.size();
+  result.dispatched_jobs = scheduler.dispatched_jobs_;
+  result.fired_timers = scheduler.fired_timers_;
+  result.rejected_jobs = scheduler.rejected_jobs_;
   result.max_queue_delay_ms = scheduler.max_queue_delay_ms_;
   result.max_timer_lateness_ms = scheduler.max_timer_lateness_ms_;
   result.max_action_start_ms = core_->max_start_ms.load();

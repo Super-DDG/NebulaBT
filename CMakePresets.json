@@ -15,11 +15,37 @@
       "inherits": "dev",
       "binaryDir": "${sourceDir}/build/release",
       "cacheVariables": {"CMAKE_BUILD_TYPE": "Release"}
+    },
+    {
+      "name": "core",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/core",
+      "cacheVariables": {
+        "NEBULABT_PROFILE": "Core",
+        "NEBULABT_BUILD_EXAMPLES": "OFF",
+        "NEBULABT_BUILD_BENCH": "OFF",
+        "NEBULABT_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "lite",
+      "inherits": "core",
+      "binaryDir": "${sourceDir}/build/lite",
+      "cacheVariables": {"NEBULABT_PROFILE": "Lite"}
+    },
+    {
+      "name": "full",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/build/full",
+      "cacheVariables": {"NEBULABT_PROFILE": "Full"}
     }
   ],
   "buildPresets": [
     {"name": "dev", "configurePreset": "dev"},
-    {"name": "release", "configurePreset": "release"}
+    {"name": "release", "configurePreset": "release"},
+    {"name": "core", "configurePreset": "core"},
+    {"name": "lite", "configurePreset": "lite"},
+    {"name": "full", "configurePreset": "full"}
   ],
   "testPresets": [
     {"name": "dev", "configurePreset": "dev", "output": {"outputOnFailure": true}},

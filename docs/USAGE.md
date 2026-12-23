@@ -1,10 +1,8 @@
-# NebulaBT 使用文档
+# NebulaBT 开发参考
 
-> 适用版本:v1.1.0 · 面向读者:使用 NebulaBT 组织业务逻辑的工程师
-> 平台:Linux / POSIX(journal fsync 与时间 API 使用 POSIX 接口,Windows 暂不支持)
-> 设计动机与架构见 [DESIGN.md](DESIGN.md);关键决策见 [docs/adr/](adr/)。
+首次使用请先读[图文入门](tutorials/zh-CN/README.md)，或直接运行[示例库](../examples/README.md)。本页按主题保留节点、黑板、树包和恢复细节。本文含历史版本的迁移说明，当前字段以[公开头文件](../include/nebulabt/core/)为准。
 
----
+[多线程执行池](ENGINE_POOL.md) · [模板](TEMPLATES.md) · [构建档位](PROFILES.md) · [Studio 连接](../studio/README.md) · [架构](../ARCHITECTURE.md)
 
 ## 目录
 
@@ -14,7 +12,7 @@
 4. [编写业务节点(NebulaAction)](#4-编写业务节点)
 5. [编写行为树(XML)](#5-编写行为树)
 6. [提交任务](#6-提交任务)
-7. [Schema:让错误在加载期爆](#7-schema-让错误在加载期爆)
+7. [Schema 参数校验](#7-schema-参数校验)
 8. [观测与排障](#8-观测与排障)
 9. [断点恢复](#9-断点恢复)
 10. [树包(Tree Pack)与灰度](#10-树包与灰度)
@@ -51,7 +49,7 @@
 ### 依赖
 
 - C++17 编译器(GCC ≥ 9 / Clang ≥ 8;**仅 Linux/POSIX**,Windows 暂不支持)
-- CMake ≥ 3.16
+- CMake ≥ 3.16.3，使用预设时需要 3.21+
 - BehaviorTree.CPP 4.11(**随库 vendored** 于 `third_party/BehaviorTree.CPP`,构建零网络;
   `-DNEBULABT_BT_CPP_VENDOR=OFF` 或 `-DNEBULABT_BT_CPP_SOURCE_DIR=<路径>` 可改用系统安装/指定源码)
 - (可选)yaml-cpp 0.7+,启用 `NEBULABT_WITH_YAML` 时需要
@@ -83,13 +81,13 @@ NebulaBT v1.7.0 起随库发布 BT.CPP 4.11。若你的树在 4.9 下能加载,�
 
 ### 集成到你的项目
 
-方式一:`add_subdirectory` / FetchContent
+方式一，使用 FetchContent。将 `<commit-sha>` 替换成已验证的完整提交哈希。
 
 ```cmake
 include(FetchContent)
 FetchContent_Declare(nebulabt
   GIT_REPOSITORY https://github.com/Super-DDG/NebulaBT.git
-  GIT_TAG v1.1.0)
+  GIT_TAG <commit-sha>)
 FetchContent_MakeAvailable(nebulabt)
 
 target_link_libraries(your_app PRIVATE nebulabt::nebulabt)
@@ -104,7 +102,7 @@ cmake --install build --prefix /opt/nebulabt
 ```
 
 ```cmake
-find_package(nebulabt 1.1 REQUIRED)   # -DCMAKE_PREFIX_PATH=/opt/nebulabt
+find_package(nebulabt CONFIG REQUIRED)   # -DCMAKE_PREFIX_PATH=/opt/nebulabt
 target_link_libraries(your_app PRIVATE nebulabt::nebulabt)
 ```
 
@@ -129,6 +127,7 @@ cd build && ctest --output-on-failure
 最小可运行示例(完整代码见 [examples/hello_tree](../examples/hello_tree/main.cpp)):
 
 ```cpp
+#include <iostream>
 #include <nebulabt/core/engine.hpp>
 #include <nebulabt/sdk/action.hpp>
 using namespace nebulabt;
@@ -149,8 +148,9 @@ int main() {
   Engine engine;                                       // ② 引擎
   engine.registerAction("Greet", std::make_shared<Greet>());  // ③ 注册
 
-  const char* xml = R"(                                 // ④ 树
-  <root BTCPP_format="v4">
+  // ④ 定义行为树
+  const char* xml = R"(
+  <root BTCPP_format="4">
     <BehaviorTree ID="hello">
       <Greet who="{user}"/>
     </BehaviorTree>
@@ -159,7 +159,8 @@ int main() {
   TaskSpec spec;
   spec.params["user"] = "nebula";                        // ⑤ params 注入黑板
   auto task = engine.submitFromText(xml, spec);         // ⑥ 提交
-  task.wait();                                          // ⑦ 等终态
+  if (!task) { std::cerr << task.error() << "\n"; return 1; }
+  return task.wait() == TaskState::Succeeded ? 0 : 2;   // ⑦ 检查终态
 }
 ```
 
@@ -253,7 +254,7 @@ void halt(NebulaCtx& ctx) override {
 ### 5.1 骨架
 
 ```xml
-<root BTCPP_format="v4" main_tree_to_execute="main">
+<root BTCPP_format="4" main_tree_to_execute="main">
   <BehaviorTree ID="main">
     <Sequence name="root_flow">
       <!-- 步骤按顺序执行;任一失败则整体失败 -->
@@ -338,7 +339,7 @@ void halt(NebulaCtx& ctx) override {
 
 ## 6. 提交任务
 
-### 6.1 TaskSpec 全字段
+### 6.1 TaskSpec 常用字段
 
 ```cpp
 TaskSpec spec;
@@ -367,7 +368,9 @@ spec.groot2_port = 1667;                // Groot2 实时可视化(0 = 关,默认
 | int/double | **schema 声明了对应类型时**按真实类型注入;否则 dump 为 string |
 | json / json_array(schema 类型) | 真实 json(schema 声明即按结构化存储) |
 
-### 6.3 三种提交方式
+### 6.3 提交方式
+
+重复运行同一 XML 时，使用 [prepareTemplate 和 submitTemplate](TEMPLATES.md)。
 
 ```cpp
 engine.submitFromText(xml, spec);            // XML 字符串(适合小树/示例)
@@ -470,7 +473,7 @@ engine.setLimits(limits);
 
 ---
 
-## 7. Schema:让错误在加载期爆
+## 7. Schema 参数校验
 
 提交时可选携带 schema,**两层校验全部发生在任务启动前**:
 
@@ -948,7 +951,7 @@ Compensable/ReactiveGuard/RetryWithDelay/ForEach/WhileLoop/SwitchN)。
 
 ---
 
-*本文档对应 v1.0.0;API 变更会同步更新并记录于 CHANGELOG.md。*
+版本变化见[更新记录](../CHANGELOG.md)。
 
 
 ## 18. 设备状态、持久化操作与异步补偿

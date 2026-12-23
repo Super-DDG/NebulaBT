@@ -263,7 +263,7 @@ std::string Engine::enableStudio(uint16_t port, const StudioOptions& options) {
 namespace nebulabt {
 std::string Engine::enableStudio(uint16_t port, const StudioOptions&) { return enableStudio(port); }
 std::string Engine::enableStudio(uint16_t) {
-  throw std::runtime_error("Studio requires Linux and NEBULABT_WITH_STUDIO=ON");
+  throw std::runtime_error("Studio requires Lite or Full on Linux with NEBULABT_WITH_STUDIO=ON");
 }
 #endif
 void Engine::disableStudio() noexcept { studio_.reset(); }

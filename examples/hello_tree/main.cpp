@@ -57,7 +57,7 @@ int main() {
   engine.registerAction("FetchPrice", std::make_shared<FetchPrice>());
 
   static const char* kXml = R"(
-  <root BTCPP_format="v4">
+  <root BTCPP_format="4">
     <BehaviorTree ID="hello">
       <Sequence name="hello_main">
         <Greet who="{user}"/>
@@ -75,6 +75,10 @@ int main() {
   spec.params["watchlist"] = { "AAPL", "TSLA", "NVDA" };
 
   auto task = engine.submitFromText(kXml, spec);
+  if (!task) {
+    std::cerr << task.error() << "\n";
+    return 1;
+  }
   task.wait();
 
   std::cout << "\n=== explain() ===\n" << task.explain().dump(2) << "\n";

@@ -55,6 +55,10 @@ public:
   /// 线程安全;job 在调度线程串行执行。返回 false = 被拒绝(超限/已停止)
   bool post(Job job);
 
+  /// Admit the whole batch in FIFO order or reject it without enqueueing any job.
+  /// Timers may run between jobs. Empty batches succeed without reserving space.
+  bool postBatch(std::vector<Job> batch);
+
   /// 线程安全;delay 毫秒后在调度线程执行 job。返回 false = 被拒绝
   bool callLater(std::chrono::milliseconds delay, Job job);
   TimerId schedule(TimerSpec timer);
@@ -110,6 +114,13 @@ private:
 
   bool postInternal(Job job);
   bool enqueue(Job job, bool counted);
+  bool takeReady(Job& job, bool& lastWasTimer, uint64_t now);
+  bool admitLocked(size_t jobs, size_t timers);
+  bool needsWakeLocked() const { return !manual_ && !in_flight_ && jobs_.empty(); }
+  uint64_t rejected_jobs_ = 0;
+  uint64_t dispatched_jobs_ = 0;
+  uint64_t fired_timers_ = 0;
+  size_t peak_pending_jobs_ = 0;
   TimerId insertTimer(TimerSpec timer);
   uint64_t nowLocked() const;
   bool idleLocked() const;

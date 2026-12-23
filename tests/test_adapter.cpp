@@ -55,6 +55,7 @@ void instances() {
   auto t = e.submitFromText(
       tree(R"(<Sequence><Left_Move speed="2"/><Right_Move speed="3"/></Sequence>)"));
   CHECK(t && t.waitFor(5s) == TaskState::Succeeded);
+#ifndef NEBULABT_NO_STUDIO_RECORDER
   StudioOptions opt;
   opt.publish_action_models = true;
   StudioRecorder rec(1, opt);
@@ -62,6 +63,7 @@ void instances() {
   auto models = rec.report()["frames"][0]["action_models"];
   CHECK(models.size() == 2 && models[0][0] == "Left_Move" && models[1][0] == "Right_Move" &&
         models[0][1].size() == 1);
+#endif
 }
 void conflicts() {
   Engine e;

@@ -25,6 +25,51 @@ namespace detail {
 nlohmann::json snapshotTreeBlackboard(BT::Tree& tree);
 
 
+// Writers take EngineCore::mu and one ID shard, then capacity_mu (bounded
+// admission only) or TaskContext::wait_mu (completion). Global readers lock
+// shards in ascending order and never invoke an engine while holding them.
+struct PoolState {
+  struct Entry {
+    size_t worker;
+    std::weak_ptr<TaskContext> context;
+  };
+  struct Shard {
+    std::mutex mu;
+    std::unordered_map<std::string, Entry> active;
+    size_t rejected = 0;
+  };
+  static constexpr size_t shard_count = 16;
+  std::array<Shard, shard_count> shards;
+  Shard& shard(const std::string& id) {
+    return shards[std::hash<std::string>{}(id) % shard_count];
+  }
+  auto lockAll() {
+    std::array<std::unique_lock<std::mutex>, shard_count> locks;
+    for (size_t i = 0; i < shard_count; ++i)
+      locks[i] = std::unique_lock<std::mutex>(shards[i].mu);
+    return locks;
+  }
+  void admitted() {
+    const auto n = active.fetch_add(1) + 1;
+    auto high = peak.load();
+    while (high < n && !peak.compare_exchange_weak(high, n)) {}
+  }
+  void completed() {
+    if (active.fetch_sub(1) == 1) {
+      // Pair the last completion with waitIdle's predicate-to-wait transition.
+      std::lock_guard<std::mutex> lock(idle_mu);
+      idle.notify_all();
+    }
+  }
+  std::mutex capacity_mu;
+  std::mutex idle_mu;
+  std::condition_variable idle;
+  std::atomic<size_t> active{0};
+  std::atomic<size_t> peak{0};
+  size_t limit = 0;
+  bool closed = false;  // Write under all shards, read under any shard.
+};
+
 struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
                     ISagaHost, IGuardHost {
   // 外联析构(诊断见 engine_core.cpp):隐式内联析构 + 本类成员布局
@@ -41,6 +86,10 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
     int percent = 0;
   };
 
+  std::shared_ptr<PoolState> pool;
+  size_t worker_index = 0;
+  // Approximate routing hint only. Admission always checks the actual maps.
+  std::atomic<size_t> routing_load{0};
   BT::BehaviorTreeFactory factory;
   Scheduler scheduler;
   std::atomic<uint64_t> slow_start_ms{0};
@@ -52,6 +101,10 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   // 的 _p->parser),并发 createTreeFromText/FromFile 会竞争它——库未
   // 插桩,TSan/ASan 不可见;并发压测实证(Ok 任务偶发 FAILED)
   std::mutex create_mu;
+  // Parsers borrow factory and are accessed only under create_mu.
+  std::unordered_map<std::string, std::shared_ptr<BT::Parser>> templates;
+  enum class TreeSource { Text, File, Prepared };
+  std::shared_ptr<BT::Tree> createTree(const std::string& source, TreeSource kind);
   std::set<std::string> registered_actions; // guarded by create_mu
   std::map<std::string, AdapterInfo> adapters; // guarded by create_mu
   std::unordered_map<std::string, std::shared_ptr<TaskContext>> active;
@@ -131,9 +184,9 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
   /// 由 EngineLimits::fallback_tick_ms 设置。调度线程无锁读,原子避免
   /// 与任意线程 setLimits 的写竞争
   std::atomic<uint64_t> fallback_tick_ms{50};
-  /// 节点级任务定时器登记:timer_id -> task_id(登记期间 ctx->pending_wakes
+  /// 节点级任务定时器登记:按 (task_id, timer_id) 排序(登记期间 ctx->pending_wakes
   /// 保持 +1;one-shot 触发即释放,repeat 仅在显式取消时释放)。mu 保护
-  std::map<Scheduler::TimerId, std::string> task_timers;
+  std::set<std::pair<std::string, Scheduler::TimerId>> task_timers;
 
   /// 树 RUNNING 且无在途异步/节点定时器时,排定一次兜底 tick 并(只发一次)
   /// 结构性告警。调度线程调用
@@ -146,7 +199,7 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
 
   // ---- 跨任务黑板继承(M9)----
   /// 终态任务的黑板快照(order -> {task_id, snapshot}),mu 保护;
-  /// 容量 limits.max_retained_blackboards(0 = 不捕获),按提交顺序淘汰
+  /// 容量 limits.max_retained_blackboards(0 = 不捕获),按完成顺序淘汰
   std::map<uint64_t, std::pair<std::string, nlohmann::json>> retained_blackboards;
   uint64_t retained_order = 0;
   /// 提交前把 inherit_blackboard_from 指向的快照并入 spec.params

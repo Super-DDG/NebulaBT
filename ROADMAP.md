@@ -2,7 +2,7 @@
 
 The M01–M12 series starts at 1.9. Earlier M1–M11 labels in the design history
 describe prior releases. Version targets below are proposals, not shipped APIs.
-The current candidate is 1.17.5-rc.1. CMake uses the numeric version 1.17.5.
+The current candidate is 1.18.1-rc.1. CMake uses the numeric version 1.18.1.
 
 | ID | Target | Scope / 范围 | Acceptance / 验收 |
 | --- | --- | --- | --- |
@@ -30,6 +30,14 @@ The current candidate is 1.17.5-rc.1. CMake uses the numeric version 1.17.5.
 | M09.5 | 1.17.4 | Embedded Linux | Inject GPIO, UART and classic CAN drivers and run AArch64 binaries under QEMU |
 | M09.6 | 1.17.5 | Plugin tooling | Generate a C++ plugin, check a dependency graph and round-trip its catalog in Studio |
 | M10 | 1.18 | Footprint 平台裁剪 | Publish measured memory and latency by build profile |
+| M10.1 | 1.18.0 | Core / Lite / Full builds | Verify installed components, telemetry, embedded UI and device binary size per profile |
+| M10.2 | 1.18.1 | Runtime memory | Compare 1–10,000 active tasks and release phases across all profiles, isolate XML documents and trim retained snapshots immediately |
+| M10.3 | 1.18.2 | Prepared task templates | Reuse parsed XML, isolate instances and track submission, first action and completion latency |
+| M10.4 | 1.18.3 | Scheduler throughput | Batch admission, queue metrics, timer isolation and four-producer stress tests |
+| M10.5 | 1.18.4 | Engine pool | Optional parallel task execution, worker affinity, isolated factories and scaling benchmarks |
+| M10.6 | 1.18.5 | Pool coordination | Global admission and controls, resource ownership, broadcasts, snapshot transfer and per-worker Studio sessions |
+| M10.7 | 1.18.6 | Pool stability and performance | Shard the ID index, verify bounded admission and drain races, compare release binaries on one host |
+| M10.8 | 1.18.7 | Release preparation | Bilingual entry points, illustrated walkthrough, executable examples and single-worker routing |
 | M11 | 2.0 | Compatibility 稳定发布 | Validate migrations against maintained 1.x consumers |
 | M12 | 2.x | Distributed execution 远程执行 | Test worker loss, duplicate messages and stale leases |
 

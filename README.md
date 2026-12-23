@@ -1,302 +1,106 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/nebulabt-dark.svg"><img src="docs/images/nebulabt.svg" width="112" alt="NebulaBT logo"></picture></p>
+
 # NebulaBT · 星云树
 
-[![ci](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
+**Orchestrate concurrent tasks in C++17 for robots, embedded Linux, cloud services and games.** Describe the flow in XML, connect devices and services through C++ actions, and use Studio to see what each task is waiting for.
 
-**A C++17 task orchestration runtime for robots, embedded Linux, cloud services and games.**
+[简体中文](README.zh-CN.md) · [Illustrated tutorial](docs/tutorials/en/README.md) · [Examples](examples/README.md) · [Architecture](ARCHITECTURE.md) · [Documentation](docs/README.md) · [Changelog](CHANGELOG.md)
 
-Run concurrent behavior trees in one process, coordinate shared resources, inspect failures
-and resume from committed checkpoints. External effects require an adapter that can
-deduplicate requests or reconcile outcomes.
+[![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
-[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [中文](README.zh-CN.md)
+![Studio recording at 420 ms with a task graph, blockers and timeline](docs/images/studio.png)
 
-## Try Studio
+**Why is inspection stalled?** Inspect needs the camera held by Pick. Pick needs the arm held by Calibrate. Calibrate is waiting for a signal. You can follow this chain in the [offline recording](docs/tutorials/en/README.md#studio) without connecting any hardware.
 
-Copy [studio/](studio/) to your workstation and run `python3 studio/start.py`. Connect to one or more engines through local ports or SSH forwards.
+## Run your first task
 
-On Linux, call `std::cout << engine.enableStudio() << std::endl;` in your application.
-Open the printed private URL to view all active tasks at the default loopback port 8765.
-Run `./build/dev/studio_host` for a standalone example. No Python or CLI flags required.
+On Linux, install Git, a C++17 compiler, Make and CMake 3.21+ for presets. BehaviorTree.CPP is vendored.
 
-
-Try `nebula-live --demo` on a POSIX host with Python 3. Open the printed local URL
-to inspect a real running conveyor tree. [Live guide](docs/STUDIO_LIVE.md).
-
-Run `nebula studio demo.html` and open the file locally. [Studio](docs/STUDIO.md)
-shows task dependencies, resource reservations, owners and event waits in one view.
-The offline editor and replay UI require no separate server or ZeroMQ.
-
-## Start with a scenario
-
-- [Robot delivery](examples/robot_delivery) waits for a stopped base before handing control to recharge.
-- [Order fulfillment](examples/order_fulfillment) compensates completed steps in reverse order.
-- [Game NPC](examples/game_npc) combines decisions with runtime guards.
-
-## Features
-
-| Highlight | Pain → Cure |
-|---|---|
-| Write business, not glue | C++17 callback-continuation nodes; async is native, no polling |
-| Fail at load time, not at 3 a.m. | Typed blackboard + tree ↔ schema cross-validation |
-| Failures speak human | Structured failure records with input snapshots + `explain(task_id)`; declared failure-code registry flags typos |
-| Safety you cannot forget | Timeouts, retry budgets, watchdogs, cancel propagation and resource limits wrapped by the engine, not by authors |
-| A crash is not the end | Power-safe journal (length-prefixed + CRC, torn-tail tolerant) + checkpoints + idempotency → resume |
-| Compensation you cannot forget to write | `Compensable`: declare the undo next to the do; the engine runs them in reverse on failure (Saga) |
-| Guards that hold while you run | `ReactiveGuard`: a blackboard condition re-checked for the whole subtree; violation halts it (application-level interlocks) |
-| Trees are assets, not copies | Template trees + instance overrides; versioned tree packs |
-| Testing is recording | Mocks and fault injection from the same capability interface; virtual clock; 200-round randomized crash/recovery property tests |
-| An agent skeleton, guarded | `LLMDecision`: the LLM only picks a branch; hallucinations stop at the node boundary; a guard can veto mid-flight |
-| One picture for the product team | Trees generate their own flow documentation |
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Industry adapters   ROS2 │ game engines │ HTTP / gRPC / DB   │
-├─────────────────────────────────────────────────────────────┤
-│ Capability layer    NebulaAction nodes + Mock generation     │
-├─────────────────────────────────────────────────────────────┤
-│ NebulaBT core       Scheduler (event-driven)                │
-│                     Lifecycle (task state machine)           │
-│                     Policy (timeout / retry / preemption)    │
-│                     Failure (structured propagation)         │
-│                     Journal (event sourcing, resume)         │
-│                     Registry (tree packs, versioning)        │
-├─────────────────────────────────────────────────────────────┤
-│ Tree engine         BehaviorTree.CPP v4 (unmodified)         │
-└─────────────────────────────────────────────────────────────┘
+```bash
+git clone https://github.com/Super-DDG/NebulaBT.git
+cd NebulaBT
+cmake --preset release
+cmake --build --preset release --target hello_tree inspection nebula -j 4
+./build/release/examples/hello_tree/hello_tree
+./build/release/inspection
+./build/release/tools/nebula studio build/release/demo.html
 ```
 
-## Quick start
+The first program prints two greetings and a task report. The second runs the same inspection template twice. Expect `first: TASK_TIMEOUT`, then `second: SUCCESS`. Open the generated `build/release/demo.html` in a browser. The recorded Dispatch timeout is intentional.
+
+![One inspection reaches its deadline. A second succeeds after a signal.](docs/images/inspection.svg)
+
+The [inspection example](examples/inspection.cpp) uses a virtual clock. In a regular application, the engine owns a scheduler thread. Here is a complete program for the installed SDK.
 
 ```cpp
 #include <nebulabt/core/engine.hpp>
-#include <nebulabt/sdk/action.hpp>
-
-using namespace nebulabt;
-
-// A synchronous node
-class Greet : public NebulaAction {
-public:
-  BT::PortsList providedPorts() const override {
-    return { BT::InputPort<std::string>("who") };
-  }
-  BT::NodeStatus start(NebulaCtx& ctx, const Done&) override {
-    std::cout << "hello, " << ctx.in<std::string>("who") << "\n";
-    return BT::NodeStatus::SUCCESS;
-  }
-};
-
-// An async node: fire the call, return RUNNING, invoke done() from any thread
-class FetchPrice : public NebulaAction {
-public:
-  BT::PortsList providedPorts() const override {
-    return { BT::InputPort<std::string>("symbol"),
-             BT::OutputPort<double>("price") };
-  }
-  BT::NodeStatus start(NebulaCtx& ctx, const Done& done) override {
-    std::thread([symbol = ctx.in<std::string>("symbol"), done] {
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-      done(BT::NodeStatus::SUCCESS, {{"price", 3.14}});
-    }).detach();
-    return BT::NodeStatus::RUNNING;
-  }
-};
+#include <iostream>
 
 int main() {
-  Engine engine;
-  engine.registerAction("Greet", std::make_shared<Greet>());
-  engine.registerAction("FetchPrice", std::make_shared<FetchPrice>());
-
-  const char* xml = R"(
-  <root BTCPP_format="v4">
-    <BehaviorTree ID="hello">
-      <Sequence>
-        <Greet who="{user}"/>
-        <ForEach array="{watchlist}" element="{symbol}">
-          <FetchPrice symbol="{symbol}" price="{price}"/>
-        </ForEach>
-      </Sequence>
-    </BehaviorTree>
-  </root>)";
-
-  TaskSpec spec;
-  spec.task_type = "PRICE_CHECK";
-  spec.params = { {"user", "nebula"}, {"watchlist", {"AAPL", "TSLA", "NVDA"}} };
-
-  auto task = engine.submitFromText(xml, spec);
-  task.wait();
-  std::cout << task.explain().dump(2) << "\n";
-}
-```
-
-Build:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/examples/hello_tree/hello_tree
-./build/examples/robot_delivery/robot_delivery
-(cd build && ctest --output-on-failure)
-```
-
-Use C++17 and CMake 3.16+. Fresh builds disable Groot2 and YAML by default.
-For live views, install ZeroMQ development files and configure with
-`-DNEBULABT_WITH_GROOT2=ON`. BehaviorTree.CPP 4.11 is vendored in
-`third_party/` — building needs no network; `-DNEBULABT_BT_CPP_VENDOR=OFF`
-or `-DNEBULABT_BT_CPP_SOURCE_DIR=<path>` switches to a system/local BT.CPP instead.
-**Platforms: Linux / POSIX** (journal fsync and time handling use POSIX
-APIs; Windows is not supported).
-
-## Tree packs: trees are versioned assets
-
-Business trees ship as **packs** — a directory with a manifest:
-
-```json
-{
-  "name": "delivery", "version": "1.2.0",
-  "templates": {
-    "deliver": { "tree": "deliver_item",
-                 "schema": { "slots": { "target_item": {"type":"string","required":true} } },
-                 "timeout_ms": 60000 }
-  },
-  "task_types": {
-    "DELIVER_ORDER":      { "template": "deliver" },
-    "DELIVER_ORDER_FAST": { "template": "deliver", "slot_defaults": {"grasp_retry": 1} }
+  nebulabt::Engine engine;
+  auto task = engine.submitFromText(R"(
+    <root BTCPP_format="4">
+      <BehaviorTree ID="Main"><AlwaysSuccess/></BehaviorTree>
+    </root>)");
+  if (!task) {
+    std::cerr << task.error() << '\n';
+    return 1;
   }
+  return task.wait() == nebulabt::TaskState::Succeeded ? 0 : 2;
 }
 ```
 
-```cpp
-engine.loadPack("packs/delivery/1.2.0");  // load = validate every tree (CI gate)
-auto task = engine.submitTask(spec);      // task_type -> pack -> tree
-engine.setCanary("delivery", "1.3.0", 10); // 10% of new tasks try the canary
+Install with `cmake --build --preset release -j 4` and `cmake --install build/release --prefix "$PWD/build/sdk"`. Use [find_package and the exported target](docs/tutorials/en/README.md#install) in your CMake project.
+
+## Choose a starting point
+
+| Application | Question | Run or adapt |
+| --- | --- | --- |
+| Robotics | When can a recharge request take the drive base? | [Delivery and handoff](examples/robot_delivery/main.cpp) · [ROS 2](docs/ROS2.md) |
+| Embedded Linux | How much work can a host loop run per frame? | [Simulated GPIO, UART and CAN](examples/embedded_board.cpp) |
+| Cloud | How do you undo completed steps after a failure? | [Order fulfillment](examples/order_fulfillment/main.cpp) · [HTTP and MQTT](docs/CLOUD.md) |
+| Games | How do you advance a decision with game time? | [NPC](examples/game_npc/main.cpp) · [Frame budgets](docs/GAME_LOOP.md) |
+| Parallel tasks | How do two workers pass a part ID between stations? | [Snapshot handoff](examples/shift_handoff.cpp) |
+
+## How a task runs
+
+```mermaid
+flowchart TD
+  A["XML tree"] --> C["Engine"]
+  B["TaskSpec"] --> C
+  C --> D["Resources and scheduler"]
+  D --> E["C++ actions"]
+  E --> F["Device or service"]
+  F -->|Callback| D
+  C --> G["Task handle and journal"]
+  G --> H["Studio"]
 ```
 
-Load-time validation rejects broken trees before any task runs. Variants are
-template instances with slot defaults — not forked XML. Canary routing is a
-deterministic task-id hash; recovery replays pin the original version.
+- **Concurrent tasks in one process** — start with an Engine. Return RUNNING for asynchronous work and use a completion callback. [Offload blocking I/O](docs/EXECUTORS.md).
+- **Shared hardware** — declare exclusive, shared or capacity requests. Use cooperative yield points for handoff. [Scheduling](docs/SCHEDULING.md).
+- **Parallel execution** — use an [engine pool](docs/ENGINE_POOL.md) for separate scheduler threads and [task groups](docs/TASK_GROUPS.md) for dependencies.
+- **Recovery** — resume from committed checkpoints. External effects such as charges or actuator commands need application-level deduplication or reconciliation. [Recovery boundaries](docs/GROUP_RECOVERY.md).
 
-## CLI
+## From editing to failure analysis
 
-```
-nebula validate <tree.xml> [schema.json] [--json]  # load-time validation (CI gate);
-                                                   # --json is machine-readable (LLM feedback loop)
-nebula journal  <file>                     # inspect persisted journals (frame format / JSONL)
-nebula replay   <file> [--until N]         # resume dry-run: which checkpoints skip, what restores
-nebula explain  <file> [task_id]           # post-mortem: timeline, checkpoints, outcome
-nebula doc      <tree.xml>                 # tree -> mermaid flowchart
-```
+| Build a tree | Investigate a timeout |
+| --- | --- |
+| [![Studio canvas and XML inspector](docs/images/editor.png)](docs/images/editor.png) | [![Dispatch deadline on the replay timeline](docs/images/failure.png)](docs/images/failure.png) |
+| Choose **行为树编辑** to arrange nodes, check ports and export XML. | Return to **运行诊断** and select **跳到失败** to inspect the missing Dispatch acknowledgement. |
 
-## Examples — one per industry, all CI-tested
+[Follow the offline walkthrough](docs/tutorials/en/README.md#studio) · [Runtime architecture](ARCHITECTURE.md)
 
-| Example | Industry | Showcases |
-|---|---|---|
-| [hello_tree](examples/hello_tree) | any | 5-minute quick start: sync + async nodes, ForEach, explain |
-| [robot_delivery](examples/robot_delivery) | robotics | data-driven search, checkpoint recovery, priority recharge, and drive-base handoff |
-| [game_npc](examples/game_npc) | games | ReactiveFallback priority brain, WhileLoop patrol — and scenario E: LLM-driven decisions where a ReactiveGuard **vetoes the LLM mid-engage** when the player flees |
-| [order_fulfillment](examples/order_fulfillment) | backend | payment fallback chains, retry wall-clock budget, Saga compensation via `Compensable`, schema-validated orders |
-| [zero_compile](examples/zero_compile) | ops/orchestration | a resident host with generic primitives (Log/Wait/SetSlot/CheckSlot) — **new task types at runtime by dropping a pack directory, zero recompilation** |
+## Connect Studio
 
-Every example asserts its outcomes and runs as a CTest case — they are living
-documentation, not screenshots.
+On Linux, call `std::cout << engine.enableStudio() << std::endl;` once and keep the engine alive. The default loopback port is 8765. Full builds serve the UI at the printed private URL. For a separate workstation, copy [studio/](studio/) and run `python3 studio/start.py` from its parent directory. Use SSH forwarding for remote devices. Treat the session URL as a credential.
 
-## Resource scheduling
+## Reference
 
-Tasks can queue by priority and request cooperative preemption for shared equipment.
-During preemption, the task retains its resource leases until it reaches a `YieldPoint`.
-The delivery demo covers a recharge task taking over the drive base after navigation
-confirms a stop, followed by the original delivery resuming with the same handle.
-See the [usage guide](docs/USAGE.md) for the action callback and queue policies.
+| Topic | Guides |
+| --- | --- |
+| Task design | [Actions, ports and blackboards](docs/USAGE.md) · [Templates](docs/TEMPLATES.md) · [Events](docs/EVENTS.md) |
+| Diagnostics | [Studio](docs/STUDIO.md) · [Lifecycle](docs/LIFECYCLE.md) · [Live sessions](studio/README.md) |
+| Deployment | [Core / Lite / Full](docs/PROFILES.md) · [Memory](docs/MEMORY.md) · [Backpressure](docs/SCHEDULER.md) · [Benchmarks](docs/benchmarks.md) |
+| Extensions | [Adapters](docs/ADAPTERS.md) · [Plugin tooling](docs/PLUGIN_TOOLS.md) · [Roadmap](ROADMAP.md) |
 
-## Device recovery and diagnostics in 1.4
-
-`WaitForSignal` wakes tasks when a retained device value matches. Durable actions
-can reconcile an unfinished request using the original operation key. Async
-compensation keeps resource leases while it waits for results. Use
-`nebula trace` to inspect recorded execution and `nebula replay` to preview
-recovery, with exact pack version preflight and runtime rollback APIs.
-
-See [CHANGELOG.md](CHANGELOG.md) for API and migration details.
-
-## Crash recovery
-
-[Durable task groups](docs/GROUP_RECOVERY.md) record child intent before admission,
-retain completed outcomes and require reconciliation for interrupted work.
-
-## Task groups
-
-[Compose independent trees](docs/TASK_GROUPS.md) with parallel roots, dependency joins,
-bounded concurrency and a choice of failure policies.
-
-## Events and state
-
-Use [events and commands](docs/EVENTS.md) for ordered notifications and correlated
-replies. Check timestamped state for freshness before starting an operation.
-
-## Coordinate shared resources
-
-[Scheduling guide](docs/SCHEDULING.md) covers shared readers, bounded compute capacity,
-queue aging, earliest deadlines and sequential lease changes. The default remains strict
-priority reservation. Inspect owners and waiters with `engine.resourceSnapshot()`.
-
-## Adapter plugins
-Run `nebula plugin init Camera` to generate a C++ starter project. [Check dependencies and import its offline catalog in Studio](docs/PLUGIN_TOOLS.md).
-
-Install a linked [adapter](docs/ADAPTERS.md) under multiple names with `engine.installAdapter(plugin, "Front")`. The [dual sensor example](examples/adapter_plugin.cpp) runs without hardware.
-
-[ROS 2 integration](docs/ROS2.md) connects a host-owned service client and publisher without adding ROS dependencies to the runtime. See the [Jazzy loopback](examples/ros2/main.cpp).
-
-[Cloud adapters](docs/CLOUD.md) use optional libcurl for HTTP GET/POST and MQTT publication. Run the [loopback](examples/cloud) to verify retry limits, idempotency keys and cancellation.
-
-[Game loop](docs/GAME_LOOP.md) drives NPC trees with scaled game time and bounded frame dispatch. Try the [1,000 NPC benchmark](benchmarks/bench_game.cpp).
-
-[Embedded Linux](docs/EMBEDDED.md) binds GPIO, UART and classic CAN callbacks to a bounded external loop. Try the [simulated board](examples/embedded_board.cpp).
-
-## Blocking I/O
-
-Use [bounded executors](docs/EXECUTORS.md) to isolate a blocking operation
-from other tasks. Configure separate I/O and CPU pools, inspect scheduler
-latency and test timeouts with a manual executor. Cancellation is cooperative.
-
-## Why is a task waiting?
-
-```cpp
-for (const auto& task : engine.activeTasks()) {
-  auto info = task.snapshot();
-  std::cout << info.dump(2) << "\n";
-}
-```
-
-A camera may be free but reserved for an earlier task waiting on the base.
-Follow the direct IDs in `blocked_by` to find that task. Each snapshot is
-independent. Use [lifecycle diagnostics](docs/LIFECYCLE.md) for timing,
-observers and the difference between a lease and a reservation.
-
-## Status
-
-The default configuration registers 28 CTest cases for unit tests, concurrency
-stress, CLI smoke, embedded trees, runtime regressions, randomized recovery,
-and recovery after a forked process receives `SIGKILL`. Previous line coverage was ~90%
-([report](docs/coverage.md)), and a recorded performance baseline
-(~630 ns/tick, [benchmarks](docs/benchmarks.md)).
-See the [roadmap](ROADMAP.md) for what's next.
-
-Explicit non-goals: not a BPMN / human-workflow engine, not a rules engine,
-single-process only (journal design leaves the door open).
-
-## Language
-
-- [English](README.md)
-- [简体中文](README.zh-CN.md)
-- **Usage guide / 使用文档:[docs/USAGE.md](docs/USAGE.md)** — from install to production: nodes, trees, schema, recovery, packs, testing, thread model
-
-## Credits
-
-Built on top of [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP)
-by Davide Faconti — vendored unmodified in `third_party/` (MIT, see its LICENSE);
-NebulaBT does not modify it and would not exist without it.
-
-## License
-
-Apache-2.0
+NebulaBT is licensed under [Apache-2.0](LICENSE). Built on [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP) by Davide Faconti and contributors. The vendored source retains its [MIT license](third_party/BehaviorTree.CPP/LICENSE).

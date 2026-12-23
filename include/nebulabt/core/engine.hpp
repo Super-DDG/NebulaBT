@@ -54,7 +54,7 @@ struct EngineLimits {
   /// 明确不接受树内循环的部署关闭)
   uint64_t fallback_tick_ms = 50;
   /// 跨任务黑板继承(M9):终态任务的黑板快照保留条数(0 = 关闭)。
-  /// 超限按提交顺序淘汰最旧;TaskSpec::inherit_blackboard_from 消费
+  /// 降低上限立即按完成顺序淘汰最旧快照;TaskSpec::inherit_blackboard_from 消费
   size_t max_retained_blackboards = 64;
   /// Maximum number of retained signal keys (0 = unlimited).
   size_t max_signal_keys = 256;
@@ -109,6 +109,12 @@ public:
 
   /// Submit XML text. Check the returned handle before waiting for completion.
   TaskHandle submitFromText(const std::string& xmlText, TaskSpec spec = {});
+  /// Parse XML and its includes once per engine. Throws on error, preserving any
+  /// previous definition. Each submission gets independent nodes and blackboards.
+  void prepareTemplate(const std::string& name, const std::string& xmlText);
+  TaskHandle submitTemplate(const std::string& name, TaskSpec spec = {});
+  /// Removing a definition does not affect instances already created.
+  bool removeTemplate(const std::string& name);
   TaskGroupHandle submitGroup(TaskGroup group);
   TaskGroupHandle submitGroup(TaskGroup group, GroupRecovery recovery);
   /// Submit a tree from an XML file.
@@ -152,6 +158,8 @@ public:
 
   /// Copy active handles in task ID order. Each handle remains valid after completion.
   std::vector<TaskHandle> activeTasks() const;
+  /// Snapshot without copying or sorting handles.
+  size_t activeTaskCount() const;
 
   /// Replace the lifecycle observer. Runs on the scheduler outside engine locks.
   /// Keep callbacks short and never wait for another task. Pass {} to unsubscribe.
@@ -233,6 +241,9 @@ public:
                    WatchdogCallback cb = {});
 
 private:
+  friend class EnginePool;
+  TaskHandle submitXml(const std::string& source, TaskSpec spec, bool prepared,
+                       detail::EngineCore* history = nullptr);
   friend struct detail::GroupRun;
   friend class StudioRecorder;
   TaskGroupHandle submitGroupImpl(TaskGroup group, const GroupRecovery* recovery);
@@ -240,7 +251,8 @@ private:
                         std::shared_ptr<BT::Tree> tree, TaskSpec spec,
                         const std::string& packName = {},
                         const std::string& packVersion = {}, bool fromFile = false,
-                        std::function<void(TaskState)> joined = {});
+                        std::function<void(TaskState)> joined = {},
+                        detail::EngineCore* history = nullptr);
   TaskHandle submitFromFile(const std::string& xmlPath, TaskSpec spec,
                             const std::string& packName,
                             const std::string& packVersion);

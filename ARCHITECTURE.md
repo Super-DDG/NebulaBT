@@ -6,6 +6,32 @@ service clients and game objects. The public boundary is the installed
 Internal headers under `src/core` are private. The units below share an
 EngineCore instance and do not introduce additional workers or public libraries.
 
+## Runtime map
+
+[中文架构图](docs/DESIGN.md) · [Tutorial](docs/tutorials/en/README.md)
+
+```mermaid
+flowchart TD
+  app["Host application"] -->|XML + TaskSpec| api["Engine"]
+  subgraph core["EngineCore"]
+    check["Validate tree and ports"] --> queue["Resource arbitration"]
+    queue -->|Admit| drive["Scheduler"]
+    drive -->|Tick| tree["BehaviorTree.CPP"]
+    tree --> bridge["Action bridge"]
+    drive --> state["Lifecycle and snapshots"]
+    state --> journal["Optional journal"]
+  end
+  api --> check
+  bridge --> io["Application actions"]
+  io -->|Done| drive
+  state --> handle["Task handle"]
+  state --> live["Live session"]
+  live -->|HTTP| studio["Studio"]
+  replay["Offline recording"] --> studio
+```
+
+Read the left loop as one activation. A pending action yields control so other tasks can progress. A completion queues work for the scheduler. The host can drive the same scheduler with poll(). The right side shows observation paths. A saved recording can be opened independently of the running engine.
+
 ## Follow one task
 
 | Step | Source under src/core | Responsibility |
@@ -50,7 +76,7 @@ in the adapter. In-process pause state does not survive a restart.
 修改暂停或取消时同时检查补偿和终态发布。修改恢复路径时同时运行设备恢复、随机恢复
 和进程崩溃测试。M01 保留 EngineCore 的状态所有权，后续模块拆分以可独立验证的行为边界为准。
 
-See [usage](docs/USAGE.md), [design history](docs/DESIGN.md) and
+See [usage](docs/USAGE.md), [design history](docs/history/DESIGN.md) and
 [engineering decisions](docs/adr/ADR-004-runtime-boundaries.md).
 
 ## Events and state

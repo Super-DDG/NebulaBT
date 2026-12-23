@@ -3,6 +3,48 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.7-rc.1] - Unreleased
+
+- Rework both READMEs around runnable examples and a nine-frame Studio recording. Add a Chinese walkthrough and a scenario index.
+- Add inspection and shift_handoff to CTest, check rejected Hello Tree submissions, and skip unnecessary routing counters in single-worker pools.
+
+## [1.18.6-rc.1] - Unreleased
+
+- Shard EnginePool task lookups and admission by ID. Use atomic worker load estimates for routing while keeping capacity checks exact. Public APIs are unchanged from M10.6.
+- Add queue rejection rollback and concurrent close tests, a two-minute soak mode and a rotating same-host benchmark comparison tool.
+
+## [1.18.5-rc.1] - Unreleased
+
+- EnginePool now enforces pool-wide active task ID uniqueness. Namespace IDs previously reused concurrently on different workers and rebuild clients.
+- Add pool limits, lookup, cooperative batch controls, close and timed drain, static resource ownership, data broadcasts, explicit cross-worker snapshot inheritance and separate Studio sessions.
+
+## [1.18.4-rc.1] - Unreleased
+
+- M10.5 introduces an optional EnginePool for prepared templates. Independent engines run tasks in parallel with logical worker affinity and per-worker metrics.
+- Route declared resource and deduplication requests through worker zero. The existing Engine and virtual-clock APIs retain their scheduling behavior.
+- Exercise the installed SDK and compare throughput at 1, 2, 4 and 8 workers.
+
+## [1.18.3-rc.1] - Unreleased
+
+- M10.4 adds Scheduler::postBatch, bounded whole-batch admission and queue statistics. Rebuild consumers of Scheduler and SchedulerStats after upgrading.
+- Share dispatch rules between background and manual execution, coalesce wakeups and index node timers by task.
+- Exercise four producers through 100,000 task completions in Release CI.
+
+## [1.18.2-rc.1] - Unreleased
+
+- M10.3 adds engine-local XML templates with explicit preparation, replacement and removal. Each submission creates a fresh tree.
+- Compare submission, first-action and completion percentiles against inline XML in Release CI.
+
+## [1.18.1-rc.1] - Unreleased
+
+- M10.2 releases parsed XML after each creation attempt and retains only referenced node manifests per tree. Include required subtrees explicitly in each submission.
+- Reducing max_retained_blackboards immediately drops the oldest completed snapshots. Setting it to zero clears history even if no more tasks finish.
+- Add a Linux process memory benchmark and per-profile JSON Lines CI reports.
+
+## [1.18.0-rc.1] - Unreleased
+
+- M10.1 adds Core, Lite and Full build profiles. Full remains the default. CMake consumers can require Runtime, StudioRecorder, StudioServer or StudioUI and inspect nebulabt_PROFILE.
+
 ## [1.17.5-rc.1] - Unreleased
 
 - M09.6 adds plugin project generation, manifest and dependency checks, and offline Studio plugin groups with typed port validation and workspace persistence.
