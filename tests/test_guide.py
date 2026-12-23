@@ -16,8 +16,21 @@ def block(path, language):
     return read(path).split("```" + language + "\n", 1)[1].split("\n```", 1)[0] + "\n"
 
 
-for doc in ("README.md", "README.zh-CN.md", "docs/START_HERE.md", "examples/README.md"):
-    for url in re.findall(r'(?:\]\(|src=")([^)"\s]+)', read(doc)):
+en = "docs/tutorials/en/README.md"
+zh = "docs/tutorials/zh-CN/README.md"
+
+
+def snippets(path):
+    return re.findall(r"```(?:bash|cmake|cpp)\n(.*?)\n```", read(path), re.S)
+
+
+if snippets(en) != snippets(zh) or snippets("README.md") != snippets("README.zh-CN.md"):
+    raise ValueError("English and Chinese examples differ")
+
+for doc in ("README.md", "README.zh-CN.md", "docs/START_HERE.md", "examples/README.md",
+            "docs/README.md", "docs/tutorials/README.md", en, zh, "ARCHITECTURE.md",
+            "docs/DESIGN.md", "docs/history/DESIGN.md"):
+    for url in re.findall(r'(?:\]\(|src(?:set)?=")([^)"\s]+)', read(doc)):
         if url.startswith(("https://", "#")):
             continue
         target = (root / doc).parent / url.split("#", 1)[0]
@@ -26,7 +39,7 @@ for doc in ("README.md", "README.zh-CN.md", "docs/START_HERE.md", "examples/READ
 
 with tempfile.TemporaryDirectory() as tmp:
     app = Path(tmp)
-    (app / "CMakeLists.txt").write_text(block("docs/START_HERE.md", "cmake"))
+    (app / "CMakeLists.txt").write_text(block(en, "cmake"))
     for code in (read("examples/inspection.cpp"), block("README.md", "cpp"),
                  block("docs/USAGE.md", "cpp")):
         (app / "main.cpp").write_text(code)

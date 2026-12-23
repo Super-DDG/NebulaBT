@@ -1,6 +1,6 @@
 # NebulaBT 开发参考
 
-首次使用请先读[图文入门](START_HERE.md)，或直接运行[示例库](../examples/README.md)。本页按主题保留节点、黑板、树包和恢复细节。本文含历史版本的迁移说明，当前字段以[公开头文件](../include/nebulabt/core/)为准。
+首次使用请先读[图文入门](tutorials/zh-CN/README.md)，或直接运行[示例库](../examples/README.md)。本页按主题保留节点、黑板、树包和恢复细节。本文含历史版本的迁移说明，当前字段以[公开头文件](../include/nebulabt/core/)为准。
 
 [多线程执行池](ENGINE_POOL.md) · [模板](TEMPLATES.md) · [构建档位](PROFILES.md) · [Studio 连接](../studio/README.md) · [架构](../ARCHITECTURE.md)
 
