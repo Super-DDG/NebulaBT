@@ -1,10 +1,24 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/nebulabt-dark.svg"><img src="docs/images/nebulabt.svg" width="112" alt="NebulaBT logo"></picture></p>
 
-# NebulaBT · 星云树
+# NebulaBT
 
-**Orchestrate complex tasks. Keep your code simple.**
+### Orchestrate complex tasks. Keep your code simple.
 
-NebulaBT is an in-process task orchestration and scheduling framework for C++17 applications in robotics, embedded Linux, cloud services and games. Implement actions such as navigation, inventory reservation or sensor reads in C++. Compose them into XML behavior trees. When tasks run together, NebulaBT schedules them, arbitrates shared resources and tracks their progress.
+**NebulaBT is a modern C++17 task orchestration and scheduling framework built on behavior trees, designed for complex workflows, concurrent tasks, and shared resource coordination.**
+
+It decouples business logic, workflow definitions, and scheduling policies, enabling developers to compose complex tasks declaratively while managing execution, coordination, and recovery through a unified runtime.
+
+With event-driven execution, priority scheduling, resource arbitration, task dependencies, checkpoint recovery, and visual diagnostics, NebulaBT helps developers build reliable, scalable, and maintainable systems.
+
+Designed for **robotics, industrial automation, embedded systems, automated testing, cloud services, game AI, and embodied intelligence.**
+
+| 🌳 Orchestration | ⚡ Scheduling | 🔄 Recovery | 🔍 Observability |
+|:---:|:---:|:---:|:---:|
+| Declarative behavior trees | Concurrent tasks | Timeouts and retries | Live monitoring |
+| Reusable actions | Priority and cooperative preemption | Checkpoint recovery | Execution replay |
+| Task dependencies and DAGs | Resource arbitration | Failure compensation | Visual diagnostics |
+
+**You define the business logic. NebulaBT coordinates execution.**
 
 [简体中文](README.zh-CN.md) · [Quick start](#quickstart) · [Tutorial](docs/tutorials/en/README.md) · [Examples](examples/README.md) · [Developer handbook](docs/en/README.md) · [Documentation](docs/README.md) · [Architecture](ARCHITECTURE.md)
 
