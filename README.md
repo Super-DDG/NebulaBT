@@ -56,13 +56,33 @@ On Linux, call `std::cout << engine.enableStudio() << std::endl;` once and keep 
 
 ## Choose a starting point
 
-| Application | Question | Run or adapt |
+**Who gets the device next? How long should a task wait? What happens after a failure?** Start with the closest scenario below. These examples use simulated hardware or local data. [Run the examples](examples/README.md) · [Build the lessons](docs/en/getting-started/README.md)
+
+| Scenario | Engineering question | What to observe |
 | --- | --- | --- |
-| Robotics | When can a recharge request take the drive base? | [Delivery and handoff](examples/robot_delivery/main.cpp) · [ROS 2](docs/ROS2.md) |
-| Embedded Linux | How much work can a host loop run per frame? | [Simulated GPIO, UART and CAN](examples/embedded_board.cpp) |
-| Cloud | How do you undo completed steps after a failure? | [Order fulfillment](examples/order_fulfillment/main.cpp) · [HTTP and MQTT](docs/CLOUD.md) |
-| Games | How do you advance a decision with game time? | [NPC](examples/game_npc/main.cpp) · [Frame budgets](docs/GAME_LOOP.md) |
-| Parallel tasks | How do two workers pass a part ID between stations? | [Snapshot handoff](examples/shift_handoff.cpp) |
+| Mobile robots and AGVs | Can charging take the drive base during delivery? | [Delivery scenario F](examples/robot_delivery/main.cpp) waits for a stop acknowledgement, resumes navigation after charging and picks up the item once. |
+| Industrial inspection | Can an urgent job go first when three jobs share a camera? | [Camera queue](examples/learning/queue.cpp) prints `camera: A -> C -> B`. C outranks B but waits for A to release the camera. |
+| Warehousing and packing | How does a part ID cross worker boundaries? | [Station handoff](examples/shift_handoff.cpp) transfers P42 from a snapshot on camera[1] to packer[0]. |
+| Automated testing | How can a test reproduce a missing sensor reply reliably? | [Inspection](examples/inspection.cpp) advances a virtual clock by 50 ms. The first run times out. The second receives a signal and succeeds. |
+| Embedded Linux | How can a host loop coordinate several interfaces? | [Simulated board](examples/embedded_board.cpp) drives an LED from GPIO input and forwards UART data to CAN. |
+| Cloud order fulfillment | What if the primary payment provider is down or shipping fails after reservation? | [Order fulfillment](examples/order_fulfillment/main.cpp) verifies payment failover and inventory release in separate scenarios. |
+| Game AI | How does a guard interrupt patrol when a player approaches? | [Guard NPC](examples/game_npc/main.cpp) reacts to changing conditions. See [frame budgets](docs/GAME_LOOP.md) for game loop integration. |
+| AI-assisted decisions | What if conditions change after a model chooses to engage? | [Mock model scenario E](examples/game_npc/main.cpp) uses ReactiveGuard to halt the action when the condition becomes false. |
+
+**Connect your system**　[ROS 2 services and topics](docs/ROS2.md) · [Board I/O](docs/EMBEDDED.md) · [HTTP requests and MQTT notifications](docs/CLOUD.md). Each integration has its own dependencies and test setup.
+
+<details>
+<summary>How could these examples fit together on a factory test line?</summary>
+
+Consider a design where power and communication checks can run independently but stations share a test instrument.
+
+1. Express prerequisites with a [TaskGroup](examples/learning/workflow.cpp). Write factory settings only after both checks succeed.
+2. Request the same exclusive resource for each step using the instrument, as in the [camera queue](examples/learning/queue.cpp). Correlate replies per check so a delayed response cannot satisfy the next unit.
+3. On a communication timeout, record the failure and reconcile device state before retesting. Use [Studio](docs/en/studio/replay.md) to distinguish waiting for a lease from waiting for a reply.
+
+A deployment still needs instrument drivers, report storage and hardware interlocks.
+
+</details>
 
 <a id="quickstart"></a>
 

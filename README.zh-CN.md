@@ -56,13 +56,33 @@ NebulaBT 是一个嵌入 C++17 应用的多任务编排与调度框架，适用�
 
 ## 按业务选择示例
 
-| 场景 | 要解决的问题 | 可运行代码 |
+**如果你的程序经常要决定“谁先用设备、等多久、失败后怎么办”，可以从下面最接近的场景开始。** 这些示例使用模拟设备或本地数据，无需购买硬件。[运行示例](examples/README.md) · [编译练习项目](docs/zh-CN/getting-started/README.md)
+
+| 场景 | 业务问题 | 运行后看什么 |
 | --- | --- | --- |
-| 机器人 | 回充插单时，如何先让出底盘？ | [配送与回充](examples/robot_delivery/main.cpp) · [ROS 2](docs/ROS2.md) |
-| 嵌入式 | 主循环每轮最多执行多少工作？ | [模拟 GPIO、UART、CAN](examples/embedded_board.cpp) |
-| 云端 | 下游失败时，如何逆序撤销已完成的操作？ | [订单补偿](examples/order_fulfillment/main.cpp) · [HTTP 与 MQTT](docs/CLOUD.md) |
-| 游戏 | 如何按游戏时间推进 NPC 的决策？ | [NPC](examples/game_npc/main.cpp) · [帧预算](docs/GAME_LOOP.md) |
-| 多工位 | 相机和包装机如何交接同一个工件编号？ | [跨执行单元传递快照](examples/shift_handoff.cpp) |
+| 移动机器人与 AGV | 配送途中电量不足，回充能马上接管底盘吗？ | [配送示例的场景 F](examples/robot_delivery/main.cpp) 等待停止确认，回充后恢复导航，货物只抓取一次 |
+| 工业视觉检测 | 三个工单共用相机，紧急件能否优先？ | [相机队列](examples/learning/queue.cpp) 输出 `camera: A -> C -> B`。C 优先于 B，但要等 A 释放相机 |
+| 仓储与包装 | 检测和包装分属两个执行单元，怎样传递工件编号？ | [工位交接](examples/shift_handoff.cpp) 将 P42 从 camera[1] 的快照传给 packer[0] |
+| 自动化测试 | 如何稳定复现传感器没有应答的情况？ | [巡检](examples/inspection.cpp) 用虚拟时钟推进 50 ms，首轮超时，第二轮收到信号后成功 |
+| 嵌入式 Linux | 如何在设备主循环里协调多种接口？ | [模拟板卡](examples/embedded_board.cpp) 用 GPIO 输入控制指示灯，把 UART 数据转发到 CAN |
+| 云端订单履约 | 主支付通道不可用，或已扣库存但发货失败，怎么办？ | [订单示例](examples/order_fulfillment/main.cpp) 分别验证备用支付通道接管和失败后释放库存 |
+| 游戏 AI | 玩家靠近时，守卫如何中断巡逻？ | [守卫 NPC](examples/game_npc/main.cpp) 根据条件变化切换行为，结合[帧预算](docs/GAME_LOOP.md)接入游戏循环 |
+| AI 辅助决策 | 模型选择交战后，执行条件又改变了怎么办？ | [模拟模型示例 E](examples/game_npc/main.cpp) 用 ReactiveGuard 持续检查条件，条件失效时停止交战 |
+
+**接入真实系统**　[ROS 2 服务与话题](docs/ROS2.md) · [板级 I/O 适配](docs/EMBEDDED.md) · [HTTP 请求与 MQTT 通知](docs/CLOUD.md)。这些接入有各自的依赖和测试环境。
+
+<details>
+<summary>如何把这些示例组合成一条出厂测试线？</summary>
+
+下面是基于示例的设计思路。假设供电检测和通信检测可独立执行，但多个工位共用一台测试仪。
+
+1. 用 [TaskGroup](examples/learning/workflow.cpp) 表达前置条件。两项检测都通过后，才允许写入出厂信息。
+2. 需要测试仪的步骤声明同一个独占资源，参考[相机队列](examples/learning/queue.cpp)。每次检测使用独立的关联 ID，避免把上一件产品的应答算到下一件。
+3. 通信超时时保留失败记录，先核对设备状态再决定是否复测。用 [Studio](docs/zh-CN/studio/replay.md) 区分“还在排队”和“已经发出命令，正在等应答”。
+
+实际项目还需接入仪器驱动、测试报告存储和设备安全互锁。
+
+</details>
 
 <a id="quickstart"></a>
 
