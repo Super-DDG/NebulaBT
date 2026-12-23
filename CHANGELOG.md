@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.7-rc.1] - Unreleased
+
+- Rework both READMEs around runnable examples and a nine-frame Studio recording. Add a Chinese walkthrough and a scenario index.
+- Add inspection and shift_handoff to CTest, check rejected Hello Tree submissions, and skip unnecessary routing counters in single-worker pools.
+
 ## [1.18.6-rc.1] - Unreleased
 
 - Shard EnginePool task lookups and admission by ID. Use atomic worker load estimates for routing while keeping capacity checks exact. Public APIs are unchanged from M10.6.

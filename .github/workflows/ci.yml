@@ -68,6 +68,7 @@ jobs:
       - name: Test installed package
         run: |
           cmake --install build --prefix "${{ runner.temp }}/nebulabt"
+          python3 tests/test_guide.py "${{ runner.temp }}/nebulabt"
           cmake -S tests/install_consumer -B build-consumer -DCMAKE_PREFIX_PATH="${{ runner.temp }}/nebulabt"
           cmake --build build-consumer
           ./build-consumer/nebulabt_install_consumer

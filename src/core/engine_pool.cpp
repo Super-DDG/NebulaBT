@@ -88,6 +88,9 @@ RoutedTask EnginePool::submitTemplate(const std::string& name, TaskSpec spec,
                      !spec.resume_journal.empty();
   const size_t index = affinity ? *affinity : (local ? 0 : chooseWorker());
   auto& worker = *workers_[index];
+  // With one worker there is no routing choice and no load observer.
+  if (workers_.size() == 1)
+    return {0, worker.engine.submitXml(name, std::move(spec), true)};
   struct Reservation {
     std::atomic<size_t>& count;
     explicit Reservation(std::atomic<size_t>& value) : count(value) {
