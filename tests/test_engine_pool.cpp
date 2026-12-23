@@ -2,6 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <future>
+#include <set>
 #include <thread>
 #include <vector>
 using namespace nebulabt;
@@ -262,8 +263,136 @@ void concurrent() {
   for (size_t i = 0; i < pool.size(); ++i)
     CHECK(pool.schedulerStats(i).dispatched_jobs > 0);
 }
+// Race eight submitters against snapshots, drain waiters and a closing host.
+// Keep active IDs stable until cancellation so every admission is observable.
+void admissionRace(size_t limit) {
+  EnginePool pool(4, configure, {limit, {}});
+  std::atomic<size_t> accepted{0};
+  std::atomic<bool> stop{false};
+  std::thread reader([&] {
+    while (!stop.load()) {
+      const auto stats = pool.stats();
+      CHECK(!limit || (stats.active <= limit && stats.peak <= limit));
+      auto snapshot = pool.activeTasks();
+      std::set<std::string> ids;
+      for (auto& item : snapshot) {
+        CHECK(item.task);
+        CHECK(ids.insert(item.task.taskId()).second);
+      }
+      std::this_thread::yield();
+    }
+  });
+  std::vector<std::thread> producers;
+  for (size_t p = 0; p < 8; ++p)
+    producers.emplace_back([&, p] {
+      for (size_t i = 0; i < 32; ++i) {
+        TaskSpec spec;
+        spec.task_id = "race-" + std::to_string(p * 32 + i);
+        const auto result = pool.submitTemplate("hold", spec, p % 4);
+        if (result.task) {
+          auto found = pool.findTask(spec.task_id);
+          CHECK(found && found->worker == p % 4);
+          ++accepted;
+        }
+      }
+    });
+  for (auto& producer : producers)
+    producer.join();
+  const size_t expected = limit ? limit : 256;
+  CHECK(accepted == expected);
+  CHECK(pool.stats().active == expected && pool.stats().peak == expected);
+  CHECK(pool.stats().rejected == 256 - expected);
+  std::thread waiter([&] { CHECK(pool.waitIdle(10s)); });
+  pool.close();
+  CHECK(!pool.submitTemplate("ok").task);
+  CHECK(pool.cancelAll() == expected);
+  CHECK(pool.waitIdle(10s));
+  waiter.join();
+  stop = true;
+  reader.join();
+  CHECK(pool.activeTasks().empty() && pool.stats().active == 0);
+}
+
+void closeRace() {
+  EnginePool pool(4, configure);
+  std::atomic<int> started{0};
+  std::vector<std::thread> producers;
+  for (int i = 0; i < 8; ++i)
+    producers.emplace_back([&] {
+      auto first = pool.submitTemplate("ok");
+      CHECK(first.task);
+      ++started;
+      for (int j = 0; j < 64; ++j) {
+        bool closed = pool.stats().closed;
+        auto r = pool.submitTemplate("ok");
+        if (closed)
+          CHECK(!r.task);
+        if (!r.task) {
+          CHECK(pool.stats().closed);
+          break;
+        }
+        CHECK(r.task.wait() == TaskState::Succeeded);
+      }
+      CHECK(first.task.wait() == TaskState::Succeeded);
+    });
+  while (started.load() != 8)
+    std::this_thread::yield();
+  pool.close();
+  CHECK(pool.waitIdle(10s));
+  for (auto& t : producers)
+    t.join();
+  CHECK(pool.stats().closed && pool.activeTasks().empty());
+}
+
+void rejectedPost() {
+  std::shared_ptr<Gate> gate = std::make_shared<Gate>();
+  EnginePool pool(
+      2,
+      [&](Engine& e, size_t i) {
+        configure(e, i);
+        EngineLimits limits;
+        limits.max_pending_jobs = 1;
+        e.setLimits(limits);
+        e.registerAction("Gate", gate);
+        e.prepareTemplate(
+            "blocked",
+            R"(<root BTCPP_format="4"><BehaviorTree ID="T"><Gate/></BehaviorTree></root>)");
+      },
+      {3, {}});
+  auto a = pool.submitTemplate("blocked", {}, 0);
+  CHECK(a.task);
+  gate->entered.get_future().wait();
+  auto b = pool.submitTemplate("ok", {}, 0);
+  CHECK(b.task);
+  TaskSpec spec;
+  spec.task_id = "retry";
+  CHECK(!pool.submitTemplate("ok", spec, 0).task);
+  CHECK(!pool.findTask("retry") && pool.stats().active == 2);
+  auto retry = pool.submitTemplate("ok", spec, 1);
+  CHECK(retry.task && retry.task.wait() == TaskState::Succeeded);
+  gate->release.set_value();
+  CHECK(pool.waitIdle(10s));
+  CHECK(pool.stats().peak == 3);
+}
+
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--soak") {
+    const auto end = std::chrono::steady_clock::now() + 120s;
+    size_t rounds = 0;
+    do {
+      admissionRace(0);
+      admissionRace(17);
+      closeRace();
+      ++rounds;
+    } while (std::chrono::steady_clock::now() < end);
+    std::cout << "soak rounds=" << rounds << " fixed attempts=" << rounds * 512 << std::endl;
+    return 0;
+  }
+  rejectedPost();
+  admissionRace(0);
+  admissionRace(17);
+  closeRace();
   bool invalid = false;
   try {
     EnginePool pool(0, [](Engine&, size_t) {});

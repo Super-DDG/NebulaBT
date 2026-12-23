@@ -25,20 +25,49 @@ namespace detail {
 nlohmann::json snapshotTreeBlackboard(BT::Tree& tree);
 
 
-// Lock order: EngineCore::mu, PoolState::mu, TaskContext::wait_mu.
-// Pool readers snapshot handles before invoking any engine or task operation.
+// Writers take EngineCore::mu and one ID shard, then capacity_mu (bounded
+// admission only) or TaskContext::wait_mu (completion). Global readers lock
+// shards in ascending order and never invoke an engine while holding them.
 struct PoolState {
   struct Entry {
     size_t worker;
     std::weak_ptr<TaskContext> context;
   };
-  std::mutex mu;
+  struct Shard {
+    std::mutex mu;
+    std::unordered_map<std::string, Entry> active;
+    size_t rejected = 0;
+  };
+  static constexpr size_t shard_count = 16;
+  std::array<Shard, shard_count> shards;
+  Shard& shard(const std::string& id) {
+    return shards[std::hash<std::string>{}(id) % shard_count];
+  }
+  auto lockAll() {
+    std::array<std::unique_lock<std::mutex>, shard_count> locks;
+    for (size_t i = 0; i < shard_count; ++i)
+      locks[i] = std::unique_lock<std::mutex>(shards[i].mu);
+    return locks;
+  }
+  void admitted() {
+    const auto n = active.fetch_add(1) + 1;
+    auto high = peak.load();
+    while (high < n && !peak.compare_exchange_weak(high, n)) {}
+  }
+  void completed() {
+    if (active.fetch_sub(1) == 1) {
+      // Pair the last completion with waitIdle's predicate-to-wait transition.
+      std::lock_guard<std::mutex> lock(idle_mu);
+      idle.notify_all();
+    }
+  }
+  std::mutex capacity_mu;
+  std::mutex idle_mu;
   std::condition_variable idle;
-  std::unordered_map<std::string, Entry> active;
+  std::atomic<size_t> active{0};
+  std::atomic<size_t> peak{0};
   size_t limit = 0;
-  size_t peak = 0;
-  size_t rejected = 0;
-  bool closed = false;
+  bool closed = false;  // Write under all shards, read under any shard.
 };
 
 struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
@@ -59,6 +88,8 @@ struct EngineCore : std::enable_shared_from_this<EngineCore>, ICheckpointHost,
 
   std::shared_ptr<PoolState> pool;
   size_t worker_index = 0;
+  // Approximate routing hint only. Admission always checks the actual maps.
+  std::atomic<size_t> routing_load{0};
   BT::BehaviorTreeFactory factory;
   Scheduler scheduler;
   std::atomic<uint64_t> slow_start_ms{0};

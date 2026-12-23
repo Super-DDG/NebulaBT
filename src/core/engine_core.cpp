@@ -356,12 +356,14 @@ void EngineCore::finishTask(std::shared_ptr<TaskContext> ctx, TaskState st,
     active.erase(ctx->task_id);
     releaseTaskReservation(ctx);
     std::unique_lock<std::mutex> poolLock;
-    if (pool) poolLock = std::unique_lock<std::mutex>(pool->mu);
+    auto* shard = pool ? &pool->shard(ctx->task_id) : nullptr;
+    if (shard) poolLock = std::unique_lock<std::mutex>(shard->mu);
     std::lock_guard<std::mutex> waitLock(ctx->wait_mu);
     notify = transitionLocked(*ctx, st, reason);
     if (pool) {
-      pool->active.erase(ctx->task_id);
-      if (pool->active.empty()) pool->idle.notify_all();
+      shard->active.erase(ctx->task_id);
+      routing_load.store(active.size(), std::memory_order_relaxed);
+      pool->completed();
     }
   }
   ctx->wait_cv.notify_all();

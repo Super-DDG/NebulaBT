@@ -3,6 +3,11 @@
 All notable changes to NebulaBT are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [SemVer](https://semver.org/).
 
+## [1.18.6-rc.1] - Unreleased
+
+- Shard EnginePool task lookups and admission by ID. Use atomic worker load estimates for routing while keeping capacity checks exact. Public APIs are unchanged from M10.6.
+- Add queue rejection rollback and concurrent close tests, a two-minute soak mode and a rotating same-host benchmark comparison tool.
+
 ## [1.18.5-rc.1] - Unreleased
 
 - EnginePool now enforces pool-wide active task ID uniqueness. Namespace IDs previously reused concurrently on different workers and rebuild clients.

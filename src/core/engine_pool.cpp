@@ -9,7 +9,8 @@ struct EnginePool::Worker {
   Engine engine;
   std::atomic<size_t> creating{0};
   size_t load() const {
-    return engine.activeTaskCount() + creating.load(std::memory_order_relaxed);
+    return engine.core_->routing_load.load(std::memory_order_relaxed) +
+           creating.load(std::memory_order_relaxed);
   }
 };
 
@@ -99,9 +100,10 @@ RoutedTask EnginePool::submitTemplate(const std::string& name, TaskSpec spec,
 }
 
 std::optional<RoutedTask> EnginePool::findTask(const std::string& id) const {
-  std::lock_guard<std::mutex> lock(state_->mu);
-  auto it = state_->active.find(id);
-  if (it == state_->active.end())
+  auto& shard = state_->shard(id);
+  std::lock_guard<std::mutex> lock(shard.mu);
+  auto it = shard.active.find(id);
+  if (it == shard.active.end())
     return std::nullopt;
   const auto& entry = it->second;
   return RoutedTask{entry.worker,
@@ -109,18 +111,22 @@ std::optional<RoutedTask> EnginePool::findTask(const std::string& id) const {
 }
 std::vector<RoutedTask> EnginePool::activeTasks() const {
   std::vector<RoutedTask> result;
-  std::lock_guard<std::mutex> lock(state_->mu);
-  result.reserve(state_->active.size());
-  for (const auto& item : state_->active) {
-    const auto& entry = item.second;
-    result.push_back(
-        {entry.worker, TaskHandle(entry.context.lock(), workers_[entry.worker]->engine.core_)});
-  }
+  auto locks = state_->lockAll();
+  result.reserve(state_->active.load());
+  for (const auto& shard : state_->shards)
+    for (const auto& item : shard.active) {
+      const auto& entry = item.second;
+      result.push_back(
+          {entry.worker, TaskHandle(entry.context.lock(), workers_[entry.worker]->engine.core_)});
+    }
   return result;
 }
 EnginePoolStats EnginePool::stats() const {
-  std::lock_guard<std::mutex> lock(state_->mu);
-  return {state_->active.size(), state_->peak, state_->limit, state_->rejected, state_->closed};
+  auto locks = state_->lockAll();
+  size_t rejected = 0;
+  for (const auto& shard : state_->shards)
+    rejected += shard.rejected;
+  return {state_->active.load(), state_->peak.load(), state_->limit, rejected, state_->closed};
 }
 namespace {
 size_t control(std::vector<RoutedTask> tasks, bool (TaskHandle::*request)()) {
@@ -135,12 +141,12 @@ size_t EnginePool::cancelAll() { return control(activeTasks(), &TaskHandle::canc
 size_t EnginePool::pauseAll() { return control(activeTasks(), &TaskHandle::pause); }
 size_t EnginePool::resumeAll() { return control(activeTasks(), &TaskHandle::resume); }
 void EnginePool::close() {
-  std::lock_guard<std::mutex> lock(state_->mu);
+  auto locks = state_->lockAll();
   state_->closed = true;
 }
 bool EnginePool::waitIdle(std::chrono::milliseconds timeout) const {
-  std::unique_lock<std::mutex> lock(state_->mu);
-  return state_->idle.wait_for(lock, timeout, [&] { return state_->active.empty(); });
+  std::unique_lock<std::mutex> lock(state_->idle_mu);
+  return state_->idle.wait_for(lock, timeout, [&] { return state_->active.load() == 0; });
 }
 std::vector<bool> EnginePool::broadcastSignal(const std::string& name,
                                               const nlohmann::json& value) {

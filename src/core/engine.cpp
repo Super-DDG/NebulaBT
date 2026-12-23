@@ -895,7 +895,8 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
   std::string rejectReason;
   {
     std::lock_guard<std::mutex> lk(core->mu);
-    std::unique_lock<std::mutex> poolLock;
+    std::unique_lock<std::mutex> poolLock, capacityLock;
+    detail::PoolState::Shard* shard = nullptr;
     auto* pool = core->pool.get();
     if (core->shutting_down) {
       rejectReason = "engine is shutting down";
@@ -914,12 +915,14 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
                      " reached";
     } else {
       if (pool) {
-        poolLock = std::unique_lock<std::mutex>(pool->mu);
+        shard = &pool->shard(spec.task_id);
+        poolLock = std::unique_lock<std::mutex>(shard->mu);
+        if (pool->limit) capacityLock = std::unique_lock<std::mutex>(pool->capacity_mu);
         if (pool->closed) rejectReason = "engine pool closed";
-        else if (pool->active.count(spec.task_id)) rejectReason = "duplicate active pool task ID";
-        else if (pool->limit && pool->active.size() >= pool->limit)
+        else if (shard->active.count(spec.task_id)) rejectReason = "duplicate active pool task ID";
+        else if (pool->limit && pool->active.load() >= pool->limit)
           rejectReason = "pool active task limit reached";
-        if (!rejectReason.empty()) ++pool->rejected;
+        if (!rejectReason.empty()) ++shard->rejected;
       }
       if (rejectReason.empty()) rejectReason = core->reserveTask(ctx);
     }
@@ -930,6 +933,9 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
           core->checkWatchdog(ctx, watchdogMs);
         }, true});
       }
+      // Stage the index before scheduling. Readers cannot see a rejected task.
+      if (shard)
+        shard->active.emplace(spec.task_id, detail::PoolState::Entry{core->worker_index, ctx});
       core->active.emplace(spec.task_id, ctx);
       if (!core->scheduler.postTask([core, ctx] {
             if (!ctx->inherited_from.empty()) {
@@ -946,12 +952,13 @@ TaskHandle Engine::submitTree(const std::shared_ptr<detail::EngineCore>& core_,
               core->dispatchResourceQueue();
             }
           }, std::move(timers), ctx->timers)) {
+        if (shard) shard->active.erase(spec.task_id);
         core->active.erase(spec.task_id);
         core->releaseTaskReservation(ctx);
         rejectReason = "scheduler queue full or stopped, or timer capacity exceeded";
       } else if (pool) {
-        pool->active.emplace(spec.task_id, detail::PoolState::Entry{core->worker_index, ctx});
-        pool->peak = std::max(pool->peak, pool->active.size());
+        core->routing_load.store(core->active.size(), std::memory_order_relaxed);
+        pool->admitted();
       }
     }
   }
