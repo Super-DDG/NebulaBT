@@ -1,0 +1,8 @@
+<root BTCPP_format="4">
+  <BehaviorTree ID="Inspection">
+    <Sequence>
+      <Label part="{id}" ticket="{result}"/>
+      <Print ticket="{result}"/>
+    </Sequence>
+  </BehaviorTree>
+</root>

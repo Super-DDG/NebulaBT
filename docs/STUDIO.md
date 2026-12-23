@@ -1,5 +1,7 @@
 # NebulaBT Studio
 
+[中文手册](zh-CN/studio/README.md) · [English handbook](en/studio/README.md)
+
 
 For live streaming and explicit blackboard selection, see [Live Studio](STUDIO_LIVE.md).
 Build with NEBULABT_BUILD_TOOLS enabled (default). Generate a self-contained

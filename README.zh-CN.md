@@ -6,7 +6,7 @@
 
 NebulaBT 是一个嵌入 C++17 应用的多任务编排与调度框架，适用于机器人、嵌入式 Linux、云服务和游戏。你用 C++ 实现导航、扣库存或读取传感器等动作，用 XML 行为树描述执行顺序和失败分支。多个任务同时运行时，NebulaBT 负责调度、资源仲裁和状态跟踪。
 
-[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/tutorials/zh-CN/README.md) · [示例库](examples/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/DESIGN.md)
+[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/tutorials/zh-CN/README.md) · [示例库](examples/README.md) · [开发手册](docs/zh-CN/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/DESIGN.md)
 
 [![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
@@ -159,7 +159,7 @@ flowchart TD
 
 | 目标 | 入口 |
 | --- | --- |
-| 编写任务 | [节点、端口与黑板](docs/USAGE.md) · [模板复用](docs/TEMPLATES.md) · [事件与状态](docs/EVENTS.md) |
+| 编写任务 | [节点、端口与黑板](docs/zh-CN/tutorials/actions.md) · [模板复用](docs/TEMPLATES.md) · [事件与状态](docs/EVENTS.md) |
 | 排查故障 | [Studio](docs/STUDIO.md) · [生命周期](docs/LIFECYCLE.md) · [实时连接](studio/README.md) |
 | 部署选型 | [Core / Lite / Full](docs/PROFILES.md) · [内存](docs/MEMORY.md) · [背压](docs/SCHEDULER.md) · [基准](docs/benchmarks.md) |
 | 扩展框架 | [适配器](docs/ADAPTERS.md) · [插件工具](docs/PLUGIN_TOOLS.md) · [架构](ARCHITECTURE.md) · [路线图](ROADMAP.md) |

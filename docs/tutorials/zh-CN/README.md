@@ -1,6 +1,6 @@
 # 从一条巡检任务到一次故障回放
 
-[English](../en/README.md) · [中文首页](../../../README.zh-CN.md) · [示例索引](../../../examples/README.md) · [API 与概念参考](../../USAGE.md) · [Studio 独立运行](../../../studio/README.md)
+[开发手册](../../zh-CN/README.md) · [English](../en/README.md) · [中文首页](../../../README.zh-CN.md) · [示例索引](../../../examples/README.md) · [API 与概念参考](../../USAGE.md) · [Studio 独立运行](../../../studio/README.md)
 
 假设你在调试一条产线。工件到位后，相机会检查工件，再把编号交给包装工位。今天要解决三个问题。
 

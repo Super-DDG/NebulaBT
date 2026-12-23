@@ -6,7 +6,7 @@
 
 NebulaBT is an in-process task orchestration and scheduling framework for C++17 applications in robotics, embedded Linux, cloud services and games. Implement actions such as navigation, inventory reservation or sensor reads in C++. Compose them into XML behavior trees. When tasks run together, NebulaBT schedules them, arbitrates shared resources and tracks their progress.
 
-[简体中文](README.zh-CN.md) · [Quick start](#quickstart) · [Tutorial](docs/tutorials/en/README.md) · [Examples](examples/README.md) · [Documentation](docs/README.md) · [Architecture](ARCHITECTURE.md)
+[简体中文](README.zh-CN.md) · [Quick start](#quickstart) · [Tutorial](docs/tutorials/en/README.md) · [Examples](examples/README.md) · [Developer handbook](docs/en/README.md) · [Documentation](docs/README.md) · [Architecture](ARCHITECTURE.md)
 
 [![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
@@ -155,7 +155,7 @@ One Linux run on a Xeon Platinum 8573C with GCC 14.2, Full Release, commit `01da
 
 | Topic | Guides |
 | --- | --- |
-| Task design | [Actions, ports and blackboards](docs/USAGE.md) · [Templates](docs/TEMPLATES.md) · [Events](docs/EVENTS.md) |
+| Task design | [Actions, ports and blackboards](docs/en/tutorials/actions.md) · [Templates](docs/TEMPLATES.md) · [Events](docs/EVENTS.md) |
 | Diagnostics | [Studio](docs/STUDIO.md) · [Lifecycle](docs/LIFECYCLE.md) · [Live sessions](studio/README.md) |
 | Deployment | [Core / Lite / Full](docs/PROFILES.md) · [Memory](docs/MEMORY.md) · [Backpressure](docs/SCHEDULER.md) · [Benchmarks](docs/benchmarks.md) |
 | Extensions | [Adapters](docs/ADAPTERS.md) · [Plugin tooling](docs/PLUGIN_TOOLS.md) · [Roadmap](ROADMAP.md) |

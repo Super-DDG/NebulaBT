@@ -1,6 +1,6 @@
 # From a sensor timeout to a Studio replay
 
-[简体中文](../zh-CN/README.md) · [Documentation](../../README.md) · [Source examples](../../../examples/)
+[Developer handbook](../../en/README.md) · [简体中文](../zh-CN/README.md) · [Documentation](../../README.md) · [Source examples](../../../examples/)
 
 Follow a part through a simulated inspection station. First reproduce a timeout without sleeping. Then pass a part ID between workers. Finally use a separate order recording to investigate a stalled task. No robot, broker or cloud account is required.
 

@@ -1,5 +1,7 @@
 # NebulaBT 示例库 · Examples
 
+[中文手册](../docs/zh-CN/README.md) · [English handbook](../docs/en/README.md)
+
 [图文教程](../docs/tutorials/zh-CN/README.md) · [English](../README.md) · [中文](../README.zh-CN.md)
 
 从仓库根目录执行。默认示例不需要真实机器人、开发板或外部服务。ROS 2 和云端回环有单独的依赖说明。

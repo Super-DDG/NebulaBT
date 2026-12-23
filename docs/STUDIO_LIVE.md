@@ -1,5 +1,7 @@
 # Live Studio
 
+[中文手册](zh-CN/studio/README.md) · [English handbook](en/studio/README.md)
+
 The [standalone workstation](../studio/README.md) starts independently with `python3 studio/start.py`. Disable NEBULABT_EMBED_STUDIO_UI to omit the runtime page while keeping the SSE endpoint.
 
 ## Embedded Linux server

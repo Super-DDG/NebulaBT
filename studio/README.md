@@ -1,5 +1,7 @@
 # NebulaBT Studio
 
+[中文手册](../docs/zh-CN/studio/README.md) · [English handbook](../docs/en/studio/README.md)
+
 直接复制整个 `studio/` 目录到开发电脑。需要 Python 3.9+ 和浏览器，启动器只用 Python 标准库。无需编译 NebulaBT。
 
 ```sh
