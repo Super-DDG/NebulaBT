@@ -28,6 +28,14 @@ if snippets(en) != snippets(zh) or snippets("README.md") != snippets("README.zh-
     raise ValueError("English and Chinese examples differ")
 
 
+# The first listing is compiled below. Both shorter listings come from the queue lesson.
+listings = re.findall(r"```cpp\n(.*?)\n```", read("README.md"), re.S)
+queue_lines = "\n".join(line.strip() for line in read("examples/learning/queue.cpp").splitlines())
+for excerpt in listings[1:]:
+    if "\n".join(line.strip() for line in excerpt.splitlines()) not in queue_lines:
+        raise ValueError("README camera queue excerpt differs from the example")
+
+
 def handbook(language):
     folder = root / "docs" / language
     return {p.relative_to(folder) for p in folder.rglob("*.md")}

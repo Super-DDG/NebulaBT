@@ -1,0 +1,1139 @@
+{
+  "commit": "1f35b24c20627c5c12797b32133d84d4ffbb1853",
+  "platform": "Linux x86_64, Intel Xeon Platinum 8573C, GCC 14.2, Release",
+  "archive_bytes": {
+    "core": 7668576,
+    "lite": 8240572,
+    "full": 8387708
+  },
+  "runs": [
+    {
+      "templates": {
+        "prepare_us": 843.163,
+        "prepared": {
+          "completed_us": {
+            "p50": 53.604,
+            "p95": 177.936,
+            "p99": 481.171
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 34.728,
+            "p95": 109.971,
+            "p99": 341.483
+          },
+          "submit_us": {
+            "p50": 18.612,
+            "p95": 42.938,
+            "p99": 140.803
+          }
+        },
+        "xml": {
+          "completed_us": {
+            "p50": 91.301,
+            "p95": 270.762,
+            "p99": 585.94
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 71.516,
+            "p95": 201.381,
+            "p99": 478.988
+          },
+          "submit_us": {
+            "p50": 55.288,
+            "p95": 136.972,
+            "p99": 320.359
+          }
+        }
+      },
+      "game": {
+        "npc": 1000,
+        "updates": 8000,
+        "frames": 412,
+        "peak_jobs": 94,
+        "backlog_frames": 393,
+        "overruns": 18,
+        "p50_us": 1898,
+        "p95_us": 1996,
+        "max_us": 3390
+      },
+      "pool": [
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 307.406,
+          "tasks": 8192,
+          "tasks_per_sec": 27309.661990393775,
+          "workers": 1,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            4826,
+            3366
+          ],
+          "speedup": 2.0726868471313526,
+          "submit_p99_us": 269.025,
+          "tasks": 8192,
+          "tasks_per_sec": 56604.37720709222,
+          "workers": 2,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            2115,
+            1858,
+            1998,
+            2221
+          ],
+          "speedup": 3.2788565093375626,
+          "submit_p99_us": 511.425,
+          "tasks": 8192,
+          "tasks_per_sec": 89544.46298501124,
+          "workers": 4,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            913,
+            1028,
+            1004,
+            1090,
+            1093,
+            943,
+            1036,
+            1085
+          ],
+          "speedup": 3.472020535504019,
+          "submit_p99_us": 593.202,
+          "tasks": 8192,
+          "tasks_per_sec": 94819.70724832074,
+          "workers": 8,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 151.001,
+          "tasks": 8192,
+          "tasks_per_sec": 13984.515037998668,
+          "workers": 1,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            4015,
+            4177
+          ],
+          "speedup": 2.3153082197434722,
+          "submit_p99_us": 429.815,
+          "tasks": 8192,
+          "tasks_per_sec": 32378.462616604513,
+          "workers": 2,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            2095,
+            1906,
+            2255,
+            1936
+          ],
+          "speedup": 4.057493959482245,
+          "submit_p99_us": 304.395,
+          "tasks": 8192,
+          "tasks_per_sec": 56742.08529296821,
+          "workers": 4,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            946,
+            982,
+            975,
+            1292,
+            1241,
+            920,
+            847,
+            989
+          ],
+          "speedup": 5.3721969630633915,
+          "submit_p99_us": 713.471,
+          "tasks": 8192,
+          "tasks_per_sec": 75127.56921705077,
+          "workers": 8,
+          "workload": "integration"
+        }
+      ],
+      "memory": [
+        {
+          "active": {
+            "heap_bytes": 175984,
+            "peak_rss_kib": 4148,
+            "rss_kib": 4336
+          },
+          "destroyed": {
+            "heap_bytes": 113280,
+            "peak_rss_kib": 4148,
+            "rss_kib": 4340
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3668,
+            "rss_kib": 3944
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3132
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4148,
+            "rss_kib": 4340
+          },
+          "tasks": 1,
+          "terminal": {
+            "heap_bytes": 177392,
+            "peak_rss_kib": 4148,
+            "rss_kib": 4336
+          },
+          "trimmed": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4148,
+            "rss_kib": 4340
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 985120,
+            "peak_rss_kib": 4840,
+            "rss_kib": 5008
+          },
+          "destroyed": {
+            "heap_bytes": 140160,
+            "peak_rss_kib": 4840,
+            "rss_kib": 5092
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3816,
+            "rss_kib": 4012
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2916,
+            "rss_kib": 3136
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4840,
+            "rss_kib": 5092
+          },
+          "tasks": 100,
+          "terminal": {
+            "heap_bytes": 1054768,
+            "peak_rss_kib": 4840,
+            "rss_kib": 5088
+          },
+          "trimmed": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4840,
+            "rss_kib": 5092
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 8302736,
+            "peak_rss_kib": 11860,
+            "rss_kib": 12152
+          },
+          "destroyed": {
+            "heap_bytes": 149776,
+            "peak_rss_kib": 12756,
+            "rss_kib": 12384
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3616,
+            "rss_kib": 3884
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 2940
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12756,
+            "rss_kib": 12384
+          },
+          "tasks": 1000,
+          "terminal": {
+            "heap_bytes": 8982896,
+            "peak_rss_kib": 12628,
+            "rss_kib": 12904
+          },
+          "trimmed": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12756,
+            "rss_kib": 12384
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 40805808,
+            "peak_rss_kib": 43616,
+            "rss_kib": 43892
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 47328,
+            "rss_kib": 44188
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3808,
+            "rss_kib": 4012
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3072
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47328,
+            "rss_kib": 44188
+          },
+          "tasks": 5000,
+          "terminal": {
+            "heap_bytes": 44193344,
+            "peak_rss_kib": 47328,
+            "rss_kib": 47588
+          },
+          "trimmed": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47328,
+            "rss_kib": 44188
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 81824976,
+            "peak_rss_kib": 83764,
+            "rss_kib": 84008
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 91188,
+            "rss_kib": 84472
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3668,
+            "rss_kib": 3944
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3132
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91188,
+            "rss_kib": 84472
+          },
+          "tasks": 10000,
+          "terminal": {
+            "heap_bytes": 88590640,
+            "peak_rss_kib": 91188,
+            "rss_kib": 91388
+          },
+          "trimmed": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91188,
+            "rss_kib": 84472
+          },
+          "version": "1.18.7-rc.1"
+        }
+      ]
+    },
+    {
+      "templates": {
+        "prepare_us": 168.158,
+        "prepared": {
+          "completed_us": {
+            "p50": 53.494,
+            "p95": 203.609,
+            "p99": 506.586
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 34.548,
+            "p95": 129.014,
+            "p99": 374.825
+          },
+          "submit_us": {
+            "p50": 18.5,
+            "p95": 44.423,
+            "p99": 165.443
+          }
+        },
+        "xml": {
+          "completed_us": {
+            "p50": 93.001,
+            "p95": 322.562,
+            "p99": 695.104
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 72.582,
+            "p95": 245.648,
+            "p99": 548.111
+          },
+          "submit_us": {
+            "p50": 55.574,
+            "p95": 158.551,
+            "p99": 358.174
+          }
+        }
+      },
+      "game": {
+        "npc": 1000,
+        "updates": 8000,
+        "frames": 455,
+        "peak_jobs": 80,
+        "backlog_frames": 438,
+        "overruns": 23,
+        "p50_us": 1853,
+        "p95_us": 2004,
+        "max_us": 5230
+      },
+      "pool": [
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 411.729,
+          "tasks": 8192,
+          "tasks_per_sec": 25936.666769343192,
+          "workers": 1,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            3775,
+            4417
+          ],
+          "speedup": 2.050649361636103,
+          "submit_p99_us": 319.982,
+          "tasks": 8192,
+          "tasks_per_sec": 53187.00915352193,
+          "workers": 2,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            2277,
+            2098,
+            1913,
+            1904
+          ],
+          "speedup": 3.1527595679415934,
+          "submit_p99_us": 645.404,
+          "tasks": 8192,
+          "tasks_per_sec": 81772.07431755953,
+          "workers": 4,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            1076,
+            1013,
+            975,
+            1013,
+            1002,
+            1143,
+            1055,
+            915
+          ],
+          "speedup": 3.8662472905042846,
+          "submit_p99_us": 546.941,
+          "tasks": 8192,
+          "tasks_per_sec": 100277.56762168564,
+          "workers": 8,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 226.88,
+          "tasks": 8192,
+          "tasks_per_sec": 16604.566762590875,
+          "workers": 1,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            4610,
+            3582
+          ],
+          "speedup": 1.9276585351313087,
+          "submit_p99_us": 193.108,
+          "tasks": 8192,
+          "tasks_per_sec": 32007.934842065944,
+          "workers": 2,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            1923,
+            1887,
+            2186,
+            2196
+          ],
+          "speedup": 3.8454274088549765,
+          "submit_p99_us": 251.947,
+          "tasks": 8192,
+          "tasks_per_sec": 63851.65614102929,
+          "workers": 4,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            1332,
+            995,
+            1116,
+            1038,
+            862,
+            1022,
+            974,
+            853
+          ],
+          "speedup": 4.690468259865375,
+          "submit_p99_us": 582.967,
+          "tasks": 8192,
+          "tasks_per_sec": 77883.19336874806,
+          "workers": 8,
+          "workload": "integration"
+        }
+      ],
+      "memory": [
+        {
+          "active": {
+            "heap_bytes": 175984,
+            "peak_rss_kib": 3984,
+            "rss_kib": 4204
+          },
+          "destroyed": {
+            "heap_bytes": 113280,
+            "peak_rss_kib": 4172,
+            "rss_kib": 4272
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3680,
+            "rss_kib": 3880
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 3004
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4172,
+            "rss_kib": 4272
+          },
+          "tasks": 1,
+          "terminal": {
+            "heap_bytes": 177392,
+            "peak_rss_kib": 4172,
+            "rss_kib": 4268
+          },
+          "trimmed": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4172,
+            "rss_kib": 4272
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 985120,
+            "peak_rss_kib": 4916,
+            "rss_kib": 5072
+          },
+          "destroyed": {
+            "heap_bytes": 140160,
+            "peak_rss_kib": 4916,
+            "rss_kib": 5156
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3668,
+            "rss_kib": 3948
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3136
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4916,
+            "rss_kib": 5156
+          },
+          "tasks": 100,
+          "terminal": {
+            "heap_bytes": 1054768,
+            "peak_rss_kib": 4916,
+            "rss_kib": 5152
+          },
+          "trimmed": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4916,
+            "rss_kib": 5156
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 8302736,
+            "peak_rss_kib": 11872,
+            "rss_kib": 12152
+          },
+          "destroyed": {
+            "heap_bytes": 149776,
+            "peak_rss_kib": 12640,
+            "rss_kib": 12384
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3808,
+            "rss_kib": 4012
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3072
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12640,
+            "rss_kib": 12384
+          },
+          "tasks": 1000,
+          "terminal": {
+            "heap_bytes": 8982896,
+            "peak_rss_kib": 12640,
+            "rss_kib": 12904
+          },
+          "trimmed": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12640,
+            "rss_kib": 12384
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 40805808,
+            "peak_rss_kib": 43664,
+            "rss_kib": 43888
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 47504,
+            "rss_kib": 44248
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3688,
+            "rss_kib": 3880
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 2940
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47504,
+            "rss_kib": 44248
+          },
+          "tasks": 5000,
+          "terminal": {
+            "heap_bytes": 44193344,
+            "peak_rss_kib": 47504,
+            "rss_kib": 47648
+          },
+          "trimmed": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47504,
+            "rss_kib": 44248
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 81824976,
+            "peak_rss_kib": 83824,
+            "rss_kib": 84012
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 91248,
+            "rss_kib": 84476
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3796,
+            "rss_kib": 4012
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3136
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91248,
+            "rss_kib": 84476
+          },
+          "tasks": 10000,
+          "terminal": {
+            "heap_bytes": 88590640,
+            "peak_rss_kib": 91248,
+            "rss_kib": 91392
+          },
+          "trimmed": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91248,
+            "rss_kib": 84476
+          },
+          "version": "1.18.7-rc.1"
+        }
+      ]
+    },
+    {
+      "templates": {
+        "prepare_us": 458.609,
+        "prepared": {
+          "completed_us": {
+            "p50": 62.917,
+            "p95": 416.193,
+            "p99": 1601.192
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 35.985,
+            "p95": 152.167,
+            "p99": 1058.898
+          },
+          "submit_us": {
+            "p50": 19.962,
+            "p95": 52.616,
+            "p99": 197.119
+          }
+        },
+        "xml": {
+          "completed_us": {
+            "p50": 111.958,
+            "p95": 675.716,
+            "p99": 1760.368
+          },
+          "count": 5000,
+          "first_action_us": {
+            "p50": 83.081,
+            "p95": 345.714,
+            "p99": 1364.131
+          },
+          "submit_us": {
+            "p50": 62.003,
+            "p95": 182.338,
+            "p99": 721.208
+          }
+        }
+      },
+      "game": {
+        "npc": 1000,
+        "updates": 8000,
+        "frames": 482,
+        "peak_jobs": 71,
+        "backlog_frames": 466,
+        "overruns": 33,
+        "p50_us": 1841,
+        "p95_us": 2043,
+        "max_us": 2613
+      },
+      "pool": [
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 518.717,
+          "tasks": 8192,
+          "tasks_per_sec": 23701.55904179874,
+          "workers": 1,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            4232,
+            3960
+          ],
+          "speedup": 2.216592162837984,
+          "submit_p99_us": 327.388,
+          "tasks": 8192,
+          "tasks_per_sec": 52536.69001909284,
+          "workers": 2,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            1901,
+            2168,
+            1975,
+            2148
+          ],
+          "speedup": 3.51107602610192,
+          "submit_p99_us": 730.789,
+          "tasks": 8192,
+          "tasks_per_sec": 83217.97573289875,
+          "workers": 4,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            1079,
+            1072,
+            1139,
+            725,
+            922,
+            1074,
+            995,
+            1186
+          ],
+          "speedup": 2.601858430560525,
+          "submit_p99_us": 1888.504,
+          "tasks": 8192,
+          "tasks_per_sec": 61668.1012103321,
+          "workers": 8,
+          "workload": "empty"
+        },
+        {
+          "per_worker": [
+            8192
+          ],
+          "speedup": 1.0,
+          "submit_p99_us": 941.466,
+          "tasks": 8192,
+          "tasks_per_sec": 14180.956083175062,
+          "workers": 1,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            4046,
+            4146
+          ],
+          "speedup": 1.9466526207144303,
+          "submit_p99_us": 1128.733,
+          "tasks": 8192,
+          "tasks_per_sec": 27605.39532354898,
+          "workers": 2,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            2019,
+            1900,
+            2179,
+            2094
+          ],
+          "speedup": 2.945605068024667,
+          "submit_p99_us": 773.255,
+          "tasks": 8192,
+          "tasks_per_sec": 41771.496108035695,
+          "workers": 4,
+          "workload": "integration"
+        },
+        {
+          "per_worker": [
+            889,
+            1159,
+            1014,
+            1014,
+            923,
+            880,
+            1019,
+            1294
+          ],
+          "speedup": 4.379706185621175,
+          "submit_p99_us": 910.444,
+          "tasks": 8192,
+          "tasks_per_sec": 62108.42107550405,
+          "workers": 8,
+          "workload": "integration"
+        }
+      ],
+      "memory": [
+        {
+          "active": {
+            "heap_bytes": 175984,
+            "peak_rss_kib": 4176,
+            "rss_kib": 4276
+          },
+          "destroyed": {
+            "heap_bytes": 113280,
+            "peak_rss_kib": 4176,
+            "rss_kib": 4280
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3616,
+            "rss_kib": 3884
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 3008
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4176,
+            "rss_kib": 4280
+          },
+          "tasks": 1,
+          "terminal": {
+            "heap_bytes": 177392,
+            "peak_rss_kib": 4176,
+            "rss_kib": 4276
+          },
+          "trimmed": {
+            "heap_bytes": 173360,
+            "peak_rss_kib": 4176,
+            "rss_kib": 4280
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 985120,
+            "peak_rss_kib": 4820,
+            "rss_kib": 5008
+          },
+          "destroyed": {
+            "heap_bytes": 140160,
+            "peak_rss_kib": 4948,
+            "rss_kib": 5092
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3616,
+            "rss_kib": 3884
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 2940
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4948,
+            "rss_kib": 5092
+          },
+          "tasks": 100,
+          "terminal": {
+            "heap_bytes": 1054768,
+            "peak_rss_kib": 4820,
+            "rss_kib": 5088
+          },
+          "trimmed": {
+            "heap_bytes": 201760,
+            "peak_rss_kib": 4948,
+            "rss_kib": 5092
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 8302736,
+            "peak_rss_kib": 11920,
+            "rss_kib": 12152
+          },
+          "destroyed": {
+            "heap_bytes": 149776,
+            "peak_rss_kib": 12688,
+            "rss_kib": 12384
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3688,
+            "rss_kib": 3884
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2784,
+            "rss_kib": 2944
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12688,
+            "rss_kib": 12384
+          },
+          "tasks": 1000,
+          "terminal": {
+            "heap_bytes": 8982896,
+            "peak_rss_kib": 12688,
+            "rss_kib": 12904
+          },
+          "trimmed": {
+            "heap_bytes": 222976,
+            "peak_rss_kib": 12688,
+            "rss_kib": 12384
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 40805808,
+            "peak_rss_kib": 43704,
+            "rss_kib": 43956
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 47416,
+            "rss_kib": 44252
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3668,
+            "rss_kib": 3948
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 2912,
+            "rss_kib": 3132
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47416,
+            "rss_kib": 44252
+          },
+          "tasks": 5000,
+          "terminal": {
+            "heap_bytes": 44193344,
+            "peak_rss_kib": 47416,
+            "rss_kib": 47652
+          },
+          "trimmed": {
+            "heap_bytes": 262208,
+            "peak_rss_kib": 47416,
+            "rss_kib": 44252
+          },
+          "version": "1.18.7-rc.1"
+        },
+        {
+          "active": {
+            "heap_bytes": 81824976,
+            "peak_rss_kib": 83728,
+            "rss_kib": 83948
+          },
+          "destroyed": {
+            "heap_bytes": 149504,
+            "peak_rss_kib": 91024,
+            "rss_kib": 84412
+          },
+          "first_task_active_events": 2,
+          "idle": {
+            "heap_bytes": 163200,
+            "peak_rss_kib": 3668,
+            "rss_kib": 3948
+          },
+          "mode": "base",
+          "process": {
+            "heap_bytes": 80144,
+            "peak_rss_kib": 3040,
+            "rss_kib": 3200
+          },
+          "profile": "Full",
+          "released": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91024,
+            "rss_kib": 84412
+          },
+          "tasks": 10000,
+          "terminal": {
+            "heap_bytes": 88590640,
+            "peak_rss_kib": 91024,
+            "rss_kib": 91328
+          },
+          "trimmed": {
+            "heap_bytes": 313936,
+            "peak_rss_kib": 91024,
+            "rss_kib": 84412
+          },
+          "version": "1.18.7-rc.1"
+        }
+      ]
+    }
+  ]
+}

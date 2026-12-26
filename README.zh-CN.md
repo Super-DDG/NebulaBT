@@ -22,9 +22,9 @@
 
 **你定义业务，NebulaBT 负责协调执行。**
 
-[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/tutorials/zh-CN/README.md) · [示例库](examples/README.md) · [开发手册](docs/zh-CN/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/DESIGN.md)
+[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/zh-CN/getting-started/README.md) · [示例库](examples/README.md) · [开发手册](docs/zh-CN/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/DESIGN.md)
 
-[![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
+[![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml) [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2563eb)](LICENSE)
 
 ## 为什么需要 NebulaBT？
 
@@ -40,7 +40,115 @@
 | 多个工位有的能并行，有的必须等上一步 | 用[任务组](docs/TASK_GROUPS.md)表达依赖，用[执行池](docs/ENGINE_POOL.md)分配独立调度线程 |
 | 执行到一半失败或进程重启 | 为已完成步骤定义补偿，从已提交的[检查点](docs/GROUP_RECOVERY.md)恢复。扣款和设备指令仍需业务端去重或核对结果 |
 
-## 从回调到行为树
+## 用 Studio 追踪一次故障
+
+![18 秒操作演示，连接本机引擎、回放阻塞链、检查资源与失败帧、打开编辑器](docs/images/studio-tour.gif)
+
+前两帧连接本机引擎，随后切换到订单回放。看 **420 ms** 的 Inspect，沿等待链查到 Calibrate，再点“跳到失败”检查 Dispatch 的超时。两者是不同的诊断线索。
+
+[连接本机或远端设备](docs/zh-CN/studio/README.md) · [编辑行为树](docs/zh-CN/studio/editor.md) · [断点调试](docs/zh-CN/studio/debug.md) · [逐帧回放](docs/zh-CN/studio/replay.md)
+
+<details>
+<summary>查看高清静态截图</summary>
+
+[等待链](docs/images/studio.png) · [失败帧](docs/images/failure.png) · [编辑器](docs/images/editor.png)
+
+</details>
+
+<a id="quickstart"></a>
+
+## 第一次运行
+
+用 Linux、Git、Make、CMake 3.21+ 和 C++17 编译器，运行一次无硬件巡检。仓库已包含 BehaviorTree.CPP。
+
+```bash
+git clone https://github.com/Super-DDG/NebulaBT.git
+cd NebulaBT
+cmake --preset release
+cmake --build --preset release --target inspection -j 4
+./build/release/inspection
+```
+
+看到 `first: TASK_TIMEOUT` 和 `second: SUCCESS`，且退出码为 0，就跑通了。[源程序](examples/inspection.cpp)用虚拟时钟验证两种结果。首轮到达 50 ms 截止时间，第二轮传感器及时应答。
+
+![同一棵巡检树的两次执行](docs/images/inspection.svg)
+
+<details>
+<summary>复现上面的 Studio 回放</summary>
+
+```bash
+cmake --build --preset release --target nebula -j 4
+./build/release/tools/nebula studio build/release/demo.html
+```
+
+打开 `build/release/demo.html`。演示中的 Dispatch 超时是预设故障。
+
+</details>
+
+## 从一次提交到三个任务
+
+**1 · 等待传感器。** 这个完整的 SDK 示例给任务 1 秒时限。句柄无效说明提交失败。删去 publishSignal 一行，任务会超时并返回退出码 2。
+
+```cpp
+#include <nebulabt/core/engine.hpp>
+#include <iostream>
+
+int main() {
+  nebulabt::Engine engine;
+  nebulabt::TaskSpec spec;
+  spec.timeout_ms = 1000;
+  auto task = engine.submitFromText(R"(
+    <root BTCPP_format="4"><BehaviorTree ID="Inspect">
+      <WaitForSignal key="part.ready" equals="true"/>
+    </BehaviorTree></root>)", spec);
+  if (!task) {
+    std::cerr << task.error() << '\n';
+    return 1;
+  }
+  engine.publishSignal("part.ready", true);
+  return task.wait() == nebulabt::TaskState::Succeeded ? 0 : 2;
+}
+```
+
+**2 · 声明共享设备的使用规则。** 接下来是[相机队列](examples/learning/queue.cpp)里的两个片段。每个任务独占 camera，冲突时进入等待队列。
+
+```cpp
+TaskSpec spec;
+spec.task_id = id;
+spec.resources = {"camera"};
+spec.resource_policy = ResourcePolicy::Queue;
+spec.priority = priority;
+```
+
+**3 · 同时管理三个任务。** 示例里的 submit 辅助函数为每个任务绑定独立的释放信号。这里由宿主调用 poll 推进调度。
+
+```cpp
+auto a = submit("A", 0);
+engine.poll();
+auto b = submit("B", 1);
+auto c = submit("C", 10);
+engine.poll();
+```
+
+输出 `camera: A -> C -> B`。A 先拿到相机。C 在队列中优先于 B，但不会打断 A。设备必须主动让出资源时，参考[配送回充的协作式抢占](docs/zh-CN/tutorials/scheduling.md)。
+
+<details>
+<summary>安装 SDK 并运行相机队列</summary>
+
+在仓库根目录运行。如果当前分支没有 examples/learning，先切换到 `feature/m11-p0-docs`。
+
+```bash
+cmake --build --preset release -j 4
+cmake --install build/release --prefix "$PWD/build/sdk"
+cmake -S examples/learning -B build/learning -DCMAKE_PREFIX_PATH="$PWD/build/sdk"
+cmake --build build/learning --target queue -j 4
+./build/learning/queue
+```
+
+</details>
+
+<details>
+<summary>从回调到行为树</summary>
 
 以[订单履约](examples/order_fulfillment/main.cpp)为例。手写异步状态机时，支付回调需要保存尝试次数、设置重试定时器、检查时间预算，还要决定何时切换通道。下面是示例中完整的支付分支。
 
@@ -55,20 +163,7 @@
 
 主通道最多尝试 **3 次**，重试间隔 30 毫秒，预算 2 秒。主分支失败后，Fallback 才调用备用通道。调整重试策略只需改 XML，支付接口仍由 C++ 节点实现。完整示例用模拟服务验证正常支付、备用通道接管和发货失败后释放库存三条路径。
 
-## 用 Studio 找到阻塞源
-
-打开快速开始生成的离线演示，在 **420 ms** 选中 Inspect。沿右侧等待链找到 Pick 和 Calibrate，再切换到“资源”确认谁持有机械臂。
-
-![Studio 在 420 毫秒时显示任务依赖、资源等待链和执行时间线](docs/images/studio.png)
-
-| 设计行为树 | 定位失败 |
-| --- | --- |
-| [![编辑器中的节点库、画布和 XML](docs/images/editor.png)](docs/images/editor.png) | [![Dispatch 超时的时间线](docs/images/failure.png)](docs/images/failure.png) |
-| 点 **行为树编辑**，从节点库搭树，核对端口后导出 XML。 | 回到 **运行诊断**，点 **跳到失败**，检查 Dispatch 的应答和截止时间。 |
-
-[离线跟练](docs/tutorials/zh-CN/README.md#studio) · [用 SSH 连接远端设备](studio/README.md) · [运行时架构图](docs/DESIGN.md)
-
-在 Linux 的 Full 构建中，调用一次 `std::cout << engine.enableStudio() << std::endl;`，保持引擎运行，打开打印的私有链接即可。默认监听回环地址的 8765 端口。跨机器时，在开发机运行 `python3 studio/start.py` 并使用 SSH 转发。请勿公开会话链接。
+</details>
 
 ## 按业务选择示例
 
@@ -100,75 +195,49 @@
 
 </details>
 
-<a id="quickstart"></a>
+## 什么时候值得引入 NebulaBT？
 
-## 第一次运行
+| 当前需求 | 建议起点 |
+| --- | --- |
+| 只有几个同步步骤，状态转换很少 | 保留普通函数或现有状态机 |
+| 需要并行执行独立的阻塞调用 | 用有界线程池，并明确超时和取消策略 |
+| 只需组合一棵树的节点和控制流 | 直接使用 BehaviorTree.CPP |
+| 多个任务争用资源，需要排队、交接、诊断和恢复 | 用 NebulaBT 管理这些任务，复用现有动作 |
 
-在 Linux 上准备 Git、C++17 编译器、Make 和 CMake 3.21+。以下命令使用仓库内的 BehaviorTree.CPP。
-
-```bash
-git clone https://github.com/Super-DDG/NebulaBT.git
-cd NebulaBT
-cmake --preset release
-cmake --build --preset release --target hello_tree inspection order_fulfillment nebula -j 4
-./build/release/examples/hello_tree/hello_tree
-./build/release/inspection
-./build/release/examples/order_fulfillment/order_fulfillment
-./build/release/tools/nebula studio build/release/demo.html
-```
-
-第一个程序打印问候和执行报告。第二个程序让同一份巡检模板运行两次，预期先出现 `first: TASK_TIMEOUT`，再出现 `second: SUCCESS`。第三个程序验证上面的三个订单场景。最后用浏览器打开生成的 `build/release/demo.html`。订单示例中的发货失败和演示中的 Dispatch 超时都是预设场景。
-
-![同一模板的两次执行。第一次等到超时，第二次收到信号后成功](docs/images/inspection.svg)
-
-[看完整巡检代码](examples/inspection.cpp) · [把引擎接入自己的工程](docs/tutorials/zh-CN/README.md#install) · [从另一台机器连接 Studio](studio/README.md)
-
-## 在 C++ 中提交一棵树
-
-安装 SDK 后，把下面的程序保存为 `main.cpp`。提交时先检查句柄，提交成功后再等待执行结果。这两步可以区分 XML 或注册错误与任务执行失败。
-
-<details>
-<summary>展开完整 C++ 程序</summary>
-
-```cpp
-#include <nebulabt/core/engine.hpp>
-#include <iostream>
-
-int main() {
-  nebulabt::Engine engine;
-  auto task = engine.submitFromText(R"(
-    <root BTCPP_format="4">
-      <BehaviorTree ID="Main"><AlwaysSuccess/></BehaviorTree>
-    </root>)");
-  if (!task) {
-    std::cerr << task.error() << '\n';
-    return 1;
-  }
-  return task.wait() == nebulabt::TaskState::Succeeded ? 0 : 2;
-}
-```
-
-[查看完整 CMake 配置](docs/tutorials/zh-CN/README.md#install) · [将示例节点换成自己的动作](examples/hello_tree/main.cpp)
-
-</details>
+NebulaBT 在应用进程内运行。跨机器连接 Studio 只提供监控，不会把任务分发到其他机器。跨主机故障转移需要额外的基础设施，硬实时运动控制应交给专用控制器。
 
 ## NebulaBT 和 BehaviorTree.CPP 如何分工？
 
-BehaviorTree.CPP 根据控制节点决定一棵树下一步执行什么。NebulaBT 管理多棵树的生命周期、资源准入和唤醒。应用负责驱动和业务动作，Studio 可独立连接或离线回放。
+应用拥有设备和服务客户端。NebulaBT 决定哪些任务可以运行，BehaviorTree.CPP 决定树内下一步执行哪个节点。
 
 ```mermaid
 flowchart TD
-  A["应用提交 XML 和 TaskSpec"] --> B["NebulaBT Engine"]
-  B --> C["资源仲裁与调度"]
-  C --> D["BehaviorTree.CPP 推进单棵树"]
-  D --> E["C++ 业务动作"]
-  E -->|异步完成| C
-  B --> F["任务状态与等待链"]
-  F --> G["应用查询任务句柄"]
-  F --> H["Studio 实时诊断"]
+  app["宿主应用"] --> api["TaskSpec + XML"]
+  subgraph rt["NebulaBT Runtime"]
+    api --> sched["任务调度与资源仲裁"]
+    sched --> tree["BehaviorTree.CPP"]
+    sched --> state["任务状态"]
+    state --> journal["日志与检查点"]
+  end
+  tree --> actions["NebulaAction / 适配器"]
+  actions --> io["设备与服务"]
+  io -->|异步完成| sched
+  state --> ui["Studio"]
+  state --> handle["TaskHandle"]
 ```
 
-**适用范围**。单个 Engine 默认使用一个调度线程，也能由游戏或设备主循环调用 `poll()` 推进。云服务可以在进程内编排订单。跨主机派发和故障转移需要额外的分布式基础设施。硬实时运动控制应留在专用控制器中。只有几步同步调用时，普通函数通常更简单。
+## 接入已有 C++ 工程
+
+先选一个独立流程，例如只读传感器。保留原驱动，在[现有目标中链接 SDK](docs/tutorials/zh-CN/README.md#install)。
+
+```cmake
+find_package(nebulabt CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE nebulabt::nebulabt)
+```
+
+1. 用 [NebulaAction](docs/zh-CN/tutorials/actions.md) 封装一次读取，注册 XML 标签。原生异步接口在完成时调用 done，阻塞调用交给[执行器](docs/EXECUTORS.md)。
+2. 先使用默认 Engine。已有游戏或设备主循环时，提交前调用 `setExternalLoop()`，之后由宿主定期 `poll()`。
+3. 在 Linux Full 构建中调用 `engine.enableStudio()`，用返回的私有链接核对任务状态。验证取消和超时后再接入下一个流程。
 
 ## 如何选择构建档位？
 
@@ -180,25 +249,37 @@ flowchart TD
 
 [构建与安装](docs/PROFILES.md) · [运行时内存测量](docs/MEMORY.md)
 
-## 反复提交同一棵树，模板能节省多少时间？
+## 性能与资源占用
 
-| 提交方式 | 提交返回 P50 | 任务完成 P50 | 任务完成 P99 |
-| --- | ---: | ---: | ---: |
-| 每次解析 XML | 56.5 µs | 93.8 µs | 516.1 µs |
-| 复用已解析模板 | 18.8 µs | 54.4 µs | 359.7 µs |
+![计算型任务吞吐、活动任务进程内存和三档静态库体积](docs/performance/overview.svg)
 
-本次单机测量使用 Linux、Xeon Platinum 8573C、GCC 14.2、Full Release，基于提交 `01da572`。四节点树，两条路径各预热 100 次、采样 5,000 次，每次等任务结束后再提交。时间从发起提交算起，模板的一次性准备耗时约 179 µs，另计。数据只反映这次串行测试，无法推断并发吞吐或实时上界。
-
-[复现模板基准](docs/TEMPLATES.md) · [调度压力测试](docs/SCHEDULER.md) · [执行池基准](docs/ENGINE_POOL.md)
-
-## 文档导航
-
-| 目标 | 入口 |
+| 选型问题 | 本次实测 |
 | --- | --- |
-| 编写任务 | [节点、端口与黑板](docs/zh-CN/tutorials/actions.md) · [模板复用](docs/TEMPLATES.md) · [事件与状态](docs/EVENTS.md) |
-| 排查故障 | [Studio](docs/STUDIO.md) · [生命周期](docs/LIFECYCLE.md) · [实时连接](studio/README.md) |
-| 部署选型 | [Core / Lite / Full](docs/PROFILES.md) · [内存](docs/MEMORY.md) · [背压](docs/SCHEDULER.md) · [基准](docs/benchmarks.md) |
-| 扩展框架 | [适配器](docs/ADAPTERS.md) · [插件工具](docs/PLUGIN_TOOLS.md) · [架构](ARCHITECTURE.md) · [路线图](ROADMAP.md) |
+| 同一棵树反复提交，值得预解析吗？ | 四节点树的提交 P50 从 55.6 降到 18.6 µs。模板首次准备另需约 459 µs |
+| 增加调度线程有何代价？ | 计算型任务从 1 到 8 个执行单元，吞吐从 14,181 升至 75,128 任务/秒，提交 P99 从 227 升至 714 µs |
+| 1,000 个 NPC 能保证每帧 2 ms 吗？ | 三轮测试中每轮都有超预算帧，调度预算不能当作实时保证 |
+
+Linux x86-64、Xeon Platinum 8573C、GCC 14.2、Release。运行时数据取 Full 三轮测试的中位数，静态库体积每档测一次，不含外部依赖。内存指单节点等待任务所在进程的 RSS。[测试方法与复现命令](docs/performance/README.md) · [原始结果](docs/performance/results.json)
+
+## 工程质量与可靠性
+
+[CI 工作流](.github/workflows/ci.yml)覆盖 GCC 11/12、ARM64、嵌入式交叉编译、ASan、UBSan、TSan、ROS 2、HTTP/MQTT 回环、Studio 浏览器操作，以及安装后的 SDK 和教程示例。[查看运行记录](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
+
+上线前请用实际设备验证三件事。队列满时上游能否[降低提交速率](docs/SCHEDULER.md)，任务取消后设备是否已[确认停止](docs/zh-CN/tutorials/async.md)，进程[从检查点恢复](docs/GROUP_RECOVERY.md)后会不会重复执行外部指令。
+
+## 按目标继续学习
+
+| 我想做什么 | 下一步 |
+| --- | --- |
+| 从零开始 | [安装 SDK](docs/zh-CN/getting-started/README.md) |
+| 注册自己的动作 | [端口与黑板](docs/zh-CN/tutorials/actions.md) |
+| 接入设备回调 | [超时与取消](docs/zh-CN/tutorials/async.md) |
+| 协调多任务 | [优先级与资源交接](docs/zh-CN/tutorials/scheduling.md) |
+| 选择线程模型 | [Engine、执行器和执行池](docs/zh-CN/guides/choose.md) |
+| 远程监控 | [Studio 操作手册](docs/zh-CN/studio/README.md) |
+| 查询接口 | [C++ API](docs/zh-CN/reference/api.md) |
+| 编写行为树 | [XML 节点与端口](docs/zh-CN/reference/nodes.md) |
+| 任务卡住了 | [按症状排查](docs/zh-CN/troubleshooting/README.md) |
 
 ## 参与开发
 

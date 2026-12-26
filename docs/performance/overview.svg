@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 344" role="img">
+<title>Throughput, process memory and static archive size</title>
+<rect width="1000" height="344" rx="16" fill="#101c31"/>
+<g font-family="DejaVu Sans, sans-serif" font-size="16" fill="#eff6ff">
+<text x="26" y="40" text-anchor="start" font-size="21" fill="#eff6ff">EnginePool</text>
+<text x="26" y="66" text-anchor="start" font-size="15" fill="#adbed7">Compute · tasks/s</text>
+<text x="26" y="100" text-anchor="start" font-size="16" fill="#eff6ff">1 worker</text>
+<text x="308" y="100" text-anchor="end" font-size="17" fill="#4ee1c2">14,181</text>
+<rect x="26" y="109" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="26" y="109" width="53.23" height="9" rx="4" fill="#4ee1c2"/>
+<text x="26" y="149" text-anchor="start" font-size="16" fill="#eff6ff">2 workers</text>
+<text x="308" y="149" text-anchor="end" font-size="17" fill="#4ee1c2">32,008</text>
+<rect x="26" y="158" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="26" y="158" width="120.15" height="9" rx="4" fill="#4ee1c2"/>
+<text x="26" y="198" text-anchor="start" font-size="16" fill="#eff6ff">4 workers</text>
+<text x="308" y="198" text-anchor="end" font-size="17" fill="#4ee1c2">56,742</text>
+<rect x="26" y="207" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="26" y="207" width="212.99" height="9" rx="4" fill="#4ee1c2"/>
+<text x="26" y="247" text-anchor="start" font-size="16" fill="#eff6ff">8 workers</text>
+<text x="308" y="247" text-anchor="end" font-size="17" fill="#4ee1c2">75,128</text>
+<rect x="26" y="256" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="26" y="256" width="282.00" height="9" rx="4" fill="#4ee1c2"/>
+<text x="359" y="40" text-anchor="start" font-size="21" fill="#eff6ff">Active tasks</text>
+<text x="359" y="66" text-anchor="start" font-size="15" fill="#adbed7">Full · process RSS (MiB)</text>
+<text x="359" y="100" text-anchor="start" font-size="16" fill="#eff6ff">1 task</text>
+<text x="641" y="100" text-anchor="end" font-size="17" fill="#81c4ff">4.18</text>
+<rect x="359" y="109" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="359" y="109" width="14.35" height="9" rx="4" fill="#81c4ff"/>
+<text x="359" y="149" text-anchor="start" font-size="16" fill="#eff6ff">100 tasks</text>
+<text x="641" y="149" text-anchor="end" font-size="17" fill="#81c4ff">4.89</text>
+<rect x="359" y="158" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="359" y="158" width="16.81" height="9" rx="4" fill="#81c4ff"/>
+<text x="359" y="198" text-anchor="start" font-size="16" fill="#eff6ff">1,000 tasks</text>
+<text x="641" y="198" text-anchor="end" font-size="17" fill="#81c4ff">11.87</text>
+<rect x="359" y="207" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="359" y="207" width="40.79" height="9" rx="4" fill="#81c4ff"/>
+<text x="359" y="247" text-anchor="start" font-size="16" fill="#eff6ff">5,000 tasks</text>
+<text x="641" y="247" text-anchor="end" font-size="17" fill="#81c4ff">42.86</text>
+<rect x="359" y="256" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="359" y="256" width="147.34" height="9" rx="4" fill="#81c4ff"/>
+<text x="359" y="296" text-anchor="start" font-size="16" fill="#eff6ff">10,000 tasks</text>
+<text x="641" y="296" text-anchor="end" font-size="17" fill="#81c4ff">82.04</text>
+<rect x="359" y="305" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="359" y="305" width="282.00" height="9" rx="4" fill="#81c4ff"/>
+<text x="692" y="40" text-anchor="start" font-size="21" fill="#eff6ff">Build profiles</text>
+<text x="692" y="66" text-anchor="start" font-size="15" fill="#adbed7">libnebulabt.a (MiB)</text>
+<text x="692" y="100" text-anchor="start" font-size="16" fill="#eff6ff">Core</text>
+<text x="974" y="100" text-anchor="end" font-size="17" fill="#ffc473">7.31</text>
+<rect x="692" y="109" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="692" y="109" width="257.82" height="9" rx="4" fill="#ffc473"/>
+<text x="692" y="149" text-anchor="start" font-size="16" fill="#eff6ff">Lite</text>
+<text x="974" y="149" text-anchor="end" font-size="17" fill="#ffc473">7.86</text>
+<rect x="692" y="158" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="692" y="158" width="277.05" height="9" rx="4" fill="#ffc473"/>
+<text x="692" y="198" text-anchor="start" font-size="16" fill="#eff6ff">Full</text>
+<text x="974" y="198" text-anchor="end" font-size="17" fill="#ffc473">8.00</text>
+<rect x="692" y="207" width="282" height="9" rx="4" fill="#2b3e59"/>
+<rect x="692" y="207" width="282.00" height="9" rx="4" fill="#ffc473"/>
+<text x="692" y="286" text-anchor="start" font-size="15" fill="#adbed7">Linux x86-64 · GCC 14.2</text>
+<text x="692" y="310" text-anchor="start" font-size="15" fill="#adbed7">Release · 1f35b24</text>
+</g></svg>
