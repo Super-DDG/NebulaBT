@@ -4,7 +4,7 @@
 
 **01 先看执行单位。** 一棵行为树定义步骤，一次提交创建一个任务。每次巡检都有自己的工件编号和执行状态。同一台相机可以被多个任务申请，能否同时使用取决于资源声明。应用进程负责设备连接，Studio 可以稍后接入。
 
-**02 从源码构建。** Linux 上准备 Git、Make、C++17 编译器、CMake 3.21+。默认 Full 构建包含后面使用的工具。仓库已含 BehaviorTree.CPP。已有源码时从第三行执行，后续命令均从仓库根目录开始。
+**02 从源码构建。** Linux 上准备 Git、Make、C++17 编译器、CMake 3.16+。默认 Full 构建包含后面使用的工具。仓库已含 BehaviorTree.CPP。已有源码时从第三行执行，后续命令均从仓库根目录开始。
 
 如果当前分支还没有 `examples/learning`，请在构建前运行 `git switch feature/m11-p0-docs`。
 
@@ -17,6 +17,15 @@ cmake --build --preset release --target hello_tree -j 4
 ```
 
 **03 读输出。** 依次检查 `hello, nebula!`、`hello, world!` 和 JSON 执行报告。打开 [main.cpp](../../../examples/hello_tree/main.cpp)，把 `user` 参数改成自己的名字，重新构建 hello_tree。第一行来自黑板，第二行是 XML 字面量，因此只有第一行变化。
+
+
+需要安装到系统时，可以把暂存目录换成 `/usr/local`：
+
+```bash
+sudo cmake --install build/release --prefix /usr/local
+```
+
+没有管理员权限时使用 `$HOME/.local`，并在下游项目中设置 `CMAKE_PREFIX_PATH`。版本升级规则见[发布与升级策略](../../RELEASE.md)。
 
 ## 把 SDK 装到本地
 

@@ -24,3 +24,9 @@
 - [核心 API 速查](reference/api.md)
 - [XML 节点与端口](reference/nodes.md)
 - [按症状排查](troubleshooting/README.md)
+
+## 项目治理
+
+- [API 稳定性与版本策略](../API_STABILITY.md)
+- [安全边界](../SECURITY.md)
+- [源码发布流程](../RELEASE.md)

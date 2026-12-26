@@ -57,7 +57,7 @@ The first two frames show a local engine connection. The tour then switches to a
 
 ## Run your first task
 
-Run an inspection without hardware on Linux with Git, Make, CMake 3.21+ and a C++17 compiler. BehaviorTree.CPP is vendored.
+Run an inspection without hardware on Linux with Git, Make, CMake 3.16+ and a C++17 compiler. BehaviorTree.CPP is vendored.
 
 ```bash
 git clone https://github.com/Super-DDG/NebulaBT.git

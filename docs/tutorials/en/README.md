@@ -6,7 +6,7 @@ Follow a part through a simulated inspection station. First reproduce a timeout 
 
 ## 1. Run a tree
 
-Use Linux with Git, Make, CMake 3.21+ and a C++17 compiler. Skip the first two lines if you already have a checkout of main.
+Use Linux with Git, Make, CMake 3.16+ and a C++17 compiler. Skip the first two lines if you already have a checkout of main.
 
 ```bash
 git clone https://github.com/Super-DDG/NebulaBT.git
@@ -113,7 +113,7 @@ mkdir -p build/my_app
 Save the following as `build/my_app/CMakeLists.txt`.
 
 ```cmake
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.16)
 project(my_app LANGUAGES CXX)
 find_package(nebulabt CONFIG REQUIRED)
 add_executable(my_app main.cpp)
@@ -133,7 +133,7 @@ cmake --build build/my_app/out
 
 | Symptom | First check |
 | --- | --- |
-| Missing preset | Run from the repository root with CMake 3.21 or newer. |
+| Missing preset | Run from the repository root with CMake 3.16 or newer. |
 | Missing nebulabtConfig.cmake | Point CMAKE_PREFIX_PATH at the install prefix, here build/sdk. |
 | Invalid task handle | Read task.error() and check registrations, ports and resource requests. |
 | No progress | Read task.snapshot().wait_reason. Keep polling in host-driven mode. |

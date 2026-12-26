@@ -12,7 +12,7 @@
 
 ## 1. 第一次运行
 
-使用 Linux、Git、支持 C++17 的编译器、Make 和 CMake 3.21 以上版本。已在仓库根目录时跳过前两行。
+使用 Linux、Git、支持 C++17 的编译器、Make 和 CMake 3.16 以上版本。已在仓库根目录时跳过前两行。
 
 ```bash
 git clone https://github.com/Super-DDG/NebulaBT.git
@@ -127,7 +127,7 @@ mkdir -p build/my_app
 在 `build/my_app/CMakeLists.txt` 中写入以下内容。
 
 ```cmake
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.16)
 project(my_app LANGUAGES CXX)
 find_package(nebulabt CONFIG REQUIRED)
 add_executable(my_app main.cpp)
@@ -147,7 +147,7 @@ cmake --build build/my_app/out
 
 | 现象 | 首先检查 |
 | --- | --- |
-| CMake 找不到预设 | 从仓库根目录执行，确认 CMake ≥ 3.21 |
+| CMake 找不到预设 | 从仓库根目录执行，确认 CMake ≥ 3.16 |
 | 找不到 nebulabtConfig.cmake | CMAKE_PREFIX_PATH 应指向安装前缀，即上例的 build/sdk |
 | 任务刚提交就没有句柄 | 读取 task.error()，检查动作注册名、端口、资源和容量 |
 | 等待不结束 | 查看 task.snapshot() 的 wait_reason。外部循环模式还要持续 poll()，不要阻塞驱动线程 |

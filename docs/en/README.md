@@ -24,3 +24,9 @@ Start with installation or jump directly to the problem you need to solve.
 - [Core API reference](reference/api.md)
 - [XML nodes and ports](reference/nodes.md)
 - [Diagnose by symptom](troubleshooting/README.md)
+
+## Project policies
+
+- [API stability and versioning](../API_STABILITY.md)
+- [Security boundaries](../SECURITY.md)
+- [Source release process](../RELEASE.md)

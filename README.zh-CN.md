@@ -59,7 +59,7 @@
 
 ## 第一次运行
 
-用 Linux、Git、Make、CMake 3.21+ 和 C++17 编译器，运行一次无硬件巡检。仓库已包含 BehaviorTree.CPP。
+用 Linux、Git、Make、CMake 3.16+ 和 C++17 编译器，运行一次无硬件巡检。仓库已包含 BehaviorTree.CPP。
 
 ```bash
 git clone https://github.com/Super-DDG/NebulaBT.git

@@ -33,3 +33,9 @@ NebulaBT 是一个面向 C++17 应用的多任务编排与调度框架。本文�
 - [路线图](../ROADMAP.md)
 
 文档中的代码片段应当与仓库中的示例保持一致。提交文档改动前，请运行 `python tests/test_guide.py build/sdk` 检查链接、示例和安装后的 SDK。
+
+## 项目治理
+
+- [API 稳定性与版本策略](API_STABILITY.md)
+- [安全边界](SECURITY.md)
+- [源码发布流程](RELEASE.md)

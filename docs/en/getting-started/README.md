@@ -4,7 +4,7 @@
 
 **01 Understand the unit of work.** A tree defines the steps. A submission creates a task with its own part ID and state. Two inspections can request the same camera. Their resource declarations decide whether access may overlap. The host owns device connections. Studio can connect later.
 
-**02 Build from source.** Use Linux with Git, Make, a C++17 compiler and CMake 3.21+. The default Full build includes the tools used below. BehaviorTree.CPP is vendored. If you have a checkout, start at line three. Run subsequent commands from the repository root.
+**02 Build from source.** Use Linux with Git, Make, a C++17 compiler and CMake 3.16+. The default Full build includes the tools used below. BehaviorTree.CPP is vendored. If you have a checkout, start at line three. Run subsequent commands from the repository root.
 
 If your checkout lacks `examples/learning`, run `git switch feature/m11-p0-docs` before building.
 
@@ -17,6 +17,15 @@ cmake --build --preset release --target hello_tree -j 4
 ```
 
 **03 Read the output.** Expect `hello, nebula!`, then `hello, world!` and a JSON report. Change the `user` parameter in [main.cpp](../../../examples/hello_tree/main.cpp) and rebuild hello_tree. Only the first line changes. It reads a blackboard key while the second uses an XML literal.
+
+
+For a system-wide install, replace the staging prefix with `/usr/local` and use `sudo`:
+
+```bash
+sudo cmake --install build/release --prefix /usr/local
+```
+
+Use `$HOME/.local` when you do not have administrator access. See the [release and upgrade policy](../../RELEASE.md).
 
 ## Install locally
 
