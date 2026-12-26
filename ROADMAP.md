@@ -61,7 +61,7 @@ order. Keep these diagnostics separate from future changes to fairness policy.
 Hold one worker behind a gate and fill its queue. Verify that unrelated trees
 finish, excess work fails immediately and canceled queue entries skip user
 code. Advance virtual time across a deadline, reuse a task ID and release
-the late worker. See [execution contracts](docs/EXECUTORS.md).
+the late worker. See [execution contracts](docs/architecture/EXECUTORS.md).
 
 ## M05 regression covered by tests/test_events.cpp
 

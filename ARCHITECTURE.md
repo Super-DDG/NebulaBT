@@ -8,7 +8,7 @@ EngineCore instance and do not introduce additional workers or public libraries.
 
 ## Runtime map
 
-[中文架构图](docs/DESIGN.md) · [Tutorial](docs/tutorials/en/README.md)
+[中文架构图](docs/architecture/DESIGN.md) · [Tutorial](docs/tutorials/en/README.md)
 
 ```mermaid
 flowchart TD
@@ -76,12 +76,12 @@ in the adapter. In-process pause state does not survive a restart.
 修改暂停或取消时同时检查补偿和终态发布。修改恢复路径时同时运行设备恢复、随机恢复
 和进程崩溃测试。M01 保留 EngineCore 的状态所有权，后续模块拆分以可独立验证的行为边界为准。
 
-See [usage](docs/USAGE.md), [design history](docs/history/DESIGN.md) and
-[engineering decisions](docs/adr/ADR-004-runtime-boundaries.md).
+See [usage](docs/zh-CN/README.md), [design history](docs/architecture/README.md) and
+[engineering decisions](docs/architecture/adr/ADR-004-runtime-boundaries.md).
 
 ## Events and state
 
-[ADR-007](docs/adr/ADR-007-events.md) defines the engine-local retention boundary.
+[ADR-007](docs/architecture/adr/ADR-007-events.md) defines the engine-local retention boundary.
 The implementation in src/core/events.cpp serializes stream updates, cursor reads
 and wait registration under EngineCore::mu. A coalesced scheduler job snapshots
 waiting tasks and requests ticks outside the lock. Blackboard output and journal
@@ -89,26 +89,26 @@ writes likewise occur after unlocking. Each wake may revisit all event waiters.
 
 ## Task groups
 
-[ADR-008](docs/adr/ADR-008-task-groups.md) describes graph validation and
+[ADR-008](docs/architecture/adr/ADR-008-task-groups.md) describes graph validation and
 scheduler ownership. A group holds no resource lease. Every admitted child
 passes through the same admission and cleanup path as an individual tree.
 
 ## Group durability
 
-[ADR-009](docs/adr/ADR-009-group-recovery.md) defines the child admission
+[ADR-009](docs/architecture/adr/ADR-009-group-recovery.md) defines the child admission
 boundary. GroupPersistence validates workflow identity and tracks attempts.
 GroupSession owns exclusive storage access. GroupRun persists each outcome
 before a dependent can start. Single-tree journals retain their existing API.
 
 ## Studio
 
-[ADR-010](docs/adr/ADR-010-studio.md) describes the sampling boundary.
+[ADR-010](docs/architecture/adr/ADR-010-studio.md) describes the sampling boundary.
 The runtime exposes versioned JSON. Only the CLI embeds the HTML application.
 The browser has no engine control channel.
 
 ## Live Studio
 
-[ADR-011](docs/adr/ADR-011-live-studio.md) separates observation from transport.
+[ADR-011](docs/architecture/adr/ADR-011-live-studio.md) separates observation from transport.
 The engine emits one selected frame on a host-owned stream. A separate process
 pushes updates to a local browser using Server-Sent Events.
 
@@ -131,4 +131,4 @@ Under that mutex it checks instance and factory names, publishes the batch
 through BridgeNode and records the Studio action tags. Registration failures
 remove the batch before releasing the mutex. Plugin callbacks can run even
 when a competing installation wins, so keep binding free of external effects.
-See [adapter lifetime and examples](docs/ADAPTERS.md).
+See [adapter lifetime and examples](docs/integration/ADAPTERS.md).

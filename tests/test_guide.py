@@ -93,8 +93,8 @@ with tempfile.TemporaryDirectory() as tmp:
     app = Path(tmp)
     (app / "CMakeLists.txt").write_text(block(en, "cmake"))
     for code in (read("examples/inspection.cpp"), block("README.md", "cpp"),
-                 block("docs/history/usage/basics.md", "cpp"),
-                 block("docs/EXECUTORS.md", "cpp"), block("docs/SCHEDULING.md", "cpp")):
+                 block("docs/en/tutorials/actions.md", "cpp"),
+                 block("docs/architecture/EXECUTORS.md", "cpp"), block("docs/architecture/SCHEDULING.md", "cpp")):
         (app / "main.cpp").write_text(code)
         subprocess.run(["cmake", "-S", tmp, "-B", app / "out",
                         "-DCMAKE_PREFIX_PATH=" + str(Path(sys.argv[1]).resolve())], check=True)

@@ -22,7 +22,7 @@
 
 **你定义业务，NebulaBT 负责协调执行。**
 
-[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/zh-CN/getting-started/README.md) · [示例库](examples/README.md) · [开发手册](docs/zh-CN/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/DESIGN.md)
+[English](README.md) · [快速开始](#quickstart) · [图文教程](docs/zh-CN/getting-started/README.md) · [示例库](examples/README.md) · [开发手册](docs/zh-CN/README.md) · [文档中心](docs/README.md) · [运行时架构](docs/architecture/DESIGN.md)
 
 [![CI](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml/badge.svg)](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml) [![Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-2563eb)](LICENSE)
 
@@ -34,11 +34,11 @@
 
 | 开发中的问题 | 在 NebulaBT 中如何处理 |
 | --- | --- |
-| 改一次重试顺序，要改好几个回调 | 用行为树组合顺序、回退和重试，复用[任务模板](docs/TEMPLATES.md) |
-| 等待网络或传感器时，其他任务也不动了 | 异步动作返回 RUNNING，用[事件](docs/EVENTS.md)唤醒任务，或将阻塞调用交给[执行器](docs/EXECUTORS.md) |
-| 回充和配送同时需要底盘 | 声明互斥资源和优先级，在安全交接点[协作式让出资源](docs/SCHEDULING.md) |
-| 多个工位有的能并行，有的必须等上一步 | 用[任务组](docs/TASK_GROUPS.md)表达依赖，用[执行池](docs/ENGINE_POOL.md)分配独立调度线程 |
-| 执行到一半失败或进程重启 | 为已完成步骤定义补偿，从已提交的[检查点](docs/GROUP_RECOVERY.md)恢复。扣款和设备指令仍需业务端去重或核对结果 |
+| 改一次重试顺序，要改好几个回调 | 用行为树组合顺序、回退和重试，复用[任务模板](docs/architecture/TEMPLATES.md) |
+| 等待网络或传感器时，其他任务也不动了 | 异步动作返回 RUNNING，用[事件](docs/architecture/EVENTS.md)唤醒任务，或将阻塞调用交给[执行器](docs/architecture/EXECUTORS.md) |
+| 回充和配送同时需要底盘 | 声明互斥资源和优先级，在安全交接点[协作式让出资源](docs/architecture/SCHEDULING.md) |
+| 多个工位有的能并行，有的必须等上一步 | 用[任务组](docs/architecture/TASK_GROUPS.md)表达依赖，用[执行池](docs/architecture/ENGINE_POOL.md)分配独立调度线程 |
+| 执行到一半失败或进程重启 | 为已完成步骤定义补偿，从已提交的[检查点](docs/architecture/GROUP_RECOVERY.md)恢复。扣款和设备指令仍需业务端去重或核对结果 |
 
 ## 用 Studio 追踪一次故障
 
@@ -177,10 +177,10 @@ cmake --build build/learning --target queue -j 4
 | 自动化测试 | 如何稳定复现传感器没有应答的情况？ | [巡检](examples/inspection.cpp) 用虚拟时钟推进 50 ms，首轮超时，第二轮收到信号后成功 |
 | 嵌入式 Linux | 如何在设备主循环里协调多种接口？ | [模拟板卡](examples/embedded_board.cpp) 用 GPIO 输入控制指示灯，把 UART 数据转发到 CAN |
 | 云端订单履约 | 主支付通道不可用，或已扣库存但发货失败，怎么办？ | [订单示例](examples/order_fulfillment/main.cpp) 分别验证备用支付通道接管和失败后释放库存 |
-| 游戏 AI | 玩家靠近时，守卫如何中断巡逻？ | [守卫 NPC](examples/game_npc/main.cpp) 根据条件变化切换行为，结合[帧预算](docs/GAME_LOOP.md)接入游戏循环 |
+| 游戏 AI | 玩家靠近时，守卫如何中断巡逻？ | [守卫 NPC](examples/game_npc/main.cpp) 根据条件变化切换行为，结合[帧预算](docs/integration/GAME_LOOP.md)接入游戏循环 |
 | AI 辅助决策 | 模型选择交战后，执行条件又改变了怎么办？ | [模拟模型示例 E](examples/game_npc/main.cpp) 用 ReactiveGuard 持续检查条件，条件失效时停止交战 |
 
-**接入真实系统**　[ROS 2 服务与话题](docs/ROS2.md) · [板级 I/O 适配](docs/EMBEDDED.md) · [HTTP 请求与 MQTT 通知](docs/CLOUD.md)。这些接入有各自的依赖和测试环境。
+**接入真实系统**　[ROS 2 服务与话题](docs/integration/ROS2.md) · [板级 I/O 适配](docs/integration/EMBEDDED.md) · [HTTP 请求与 MQTT 通知](docs/integration/CLOUD.md)。这些接入有各自的依赖和测试环境。
 
 <details>
 <summary>如何把这些示例组合成一条出厂测试线？</summary>
@@ -235,7 +235,7 @@ find_package(nebulabt CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE nebulabt::nebulabt)
 ```
 
-1. 用 [NebulaAction](docs/zh-CN/tutorials/actions.md) 封装一次读取，注册 XML 标签。原生异步接口在完成时调用 done，阻塞调用交给[执行器](docs/EXECUTORS.md)。
+1. 用 [NebulaAction](docs/zh-CN/tutorials/actions.md) 封装一次读取，注册 XML 标签。原生异步接口在完成时调用 done，阻塞调用交给[执行器](docs/architecture/EXECUTORS.md)。
 2. 先使用默认 Engine。已有游戏或设备主循环时，提交前调用 `setExternalLoop()`，之后由宿主定期 `poll()`。
 3. 在 Linux Full 构建中调用 `engine.enableStudio()`，用返回的私有链接核对任务状态。验证取消和超时后再接入下一个流程。
 
@@ -247,7 +247,7 @@ target_link_libraries(my_app PRIVATE nebulabt::nebulabt)
 | Lite | 从开发机观察设备 | Core 加离线录制与 Linux 本机遥测 |
 | Full | 开发与调试，默认档位 | Lite 加内嵌 Studio 页面、CLI 和插件工具 |
 
-[构建与安装](docs/PROFILES.md) · [运行时内存测量](docs/MEMORY.md)
+[构建与安装](docs/operations/PROFILES.md) · [运行时内存测量](docs/operations/MEMORY.md)
 
 ## 性能与资源占用
 
@@ -265,7 +265,7 @@ Linux x86-64、Xeon Platinum 8573C、GCC 14.2、Release。运行时数据取 Ful
 
 [CI 工作流](.github/workflows/ci.yml)覆盖 GCC 11/12、ARM64、嵌入式交叉编译、ASan、UBSan、TSan、ROS 2、HTTP/MQTT 回环、Studio 浏览器操作，以及安装后的 SDK 和教程示例。[查看运行记录](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
-上线前请用实际设备验证三件事。队列满时上游能否[降低提交速率](docs/SCHEDULER.md)，任务取消后设备是否已[确认停止](docs/zh-CN/tutorials/async.md)，进程[从检查点恢复](docs/GROUP_RECOVERY.md)后会不会重复执行外部指令。
+上线前请用实际设备验证三件事。队列满时上游能否[降低提交速率](docs/architecture/SCHEDULER.md)，任务取消后设备是否已[确认停止](docs/zh-CN/tutorials/async.md)，进程[从检查点恢复](docs/architecture/GROUP_RECOVERY.md)后会不会重复执行外部指令。
 
 ## 按目标继续学习
 

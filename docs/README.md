@@ -1,39 +1,35 @@
-# NebulaBT 文档 · Documentation
+# NebulaBT 开发者文档
 
-**[中文开发手册](zh-CN/README.md)　·　[English handbook](en/README.md)**
+NebulaBT 是一个面向 C++17 应用的多任务编排与调度框架。本文档按开发任务组织，帮助你从第一次运行逐步进入生产接入、调度设计和框架内部开发。
 
-第一次使用？先运行一个本地示例，再写自己的动作。已有项目可以直接按问题查找。
+> 主线文档使用 `zh-CN/` 和 `en/`。根目录专题文档只承载架构、集成和运维参考，不再作为入门入口。
 
-New here? Run a local example, then write an action. For existing projects, start with the question you need to answer.
+## 选择阅读路径
 
-| 任务 / Goal | 中文 | English |
+| 你的目标 | 中文 | English |
 | --- | --- | --- |
-| Build and install | [编译与安装 SDK](zh-CN/getting-started/README.md) | [Install the SDK](en/getting-started/README.md) |
-| First action | [给工件生成检验单](zh-CN/tutorials/actions.md) | [Create a ticket](en/tutorials/actions.md) |
-| Async I/O | [传感器回调、超时与取消](zh-CN/tutorials/async.md) | [Callbacks and cancellation](en/tutorials/async.md) |
-| Scheduling | [三任务共享相机](zh-CN/tutorials/scheduling.md) | [Share a camera](en/tutorials/scheduling.md) |
-| Design choice | [并发模型如何选](zh-CN/guides/choose.md) | [Choose a concurrency model](en/guides/choose.md) |
-| Studio | [连接、编辑、仿真、回放](zh-CN/studio/README.md) | [Connect, edit, simulate, replay](en/studio/README.md) |
-| API and XML | [C++ API](zh-CN/reference/api.md) · [节点](zh-CN/reference/nodes.md) | [C++ API](en/reference/api.md) · [Nodes](en/reference/nodes.md) |
-| Troubleshooting | [按症状排查](zh-CN/troubleshooting/README.md) | [Diagnose by symptom](en/troubleshooting/README.md) |
+| 第一次使用 | [快速开始](zh-CN/getting-started/README.md) | [Getting started](en/getting-started/README.md) |
+| 编写第一个动作 | [动作教程](zh-CN/tutorials/actions.md) | [Actions](en/tutorials/actions.md) |
+| 处理异步、超时和取消 | [异步任务](zh-CN/tutorials/async.md) | [Async tasks](en/tutorials/async.md) |
+| 编排多个任务和共享资源 | [调度教程](zh-CN/tutorials/scheduling.md) | [Scheduling](en/tutorials/scheduling.md) |
+| 接入已有 C++ 工程 | [集成指南](zh-CN/guides/choose.md) | [Integration guide](en/guides/choose.md) |
+| 使用 Studio 调试 | [Studio 手册](zh-CN/studio/README.md) | [Studio handbook](en/studio/README.md) |
+| 查找 API 和节点 | [API 参考](zh-CN/reference/api.md) · [节点参考](zh-CN/reference/nodes.md) | [API](en/reference/api.md) · [Nodes](en/reference/nodes.md) |
+| 排查运行问题 | [故障排查](zh-CN/troubleshooting/README.md) | [Troubleshooting](en/troubleshooting/README.md) |
 
-[示例源码 / Examples](../examples/README.md) · [旧章节索引 / Legacy index](USAGE.md) · [版本记录 / Releases](../CHANGELOG.md)
+## 专题参考
 
-## 深入阅读 · Technical notes
+- [架构设计](architecture/DESIGN.md) 了解运行时边界、执行器、调度器和任务组。
+- [业务集成](integration/EMBEDDED.md) 查看嵌入式、ROS 2、云服务和游戏循环接入方式。
+- [部署与运维](operations/PROFILES.md) 查看构建档位、内存、覆盖率和基准测试。
+- [Studio 运行时文档](studio/STUDIO.md) 了解连接、事件和离线诊断。
+- [架构决策记录](architecture/adr/) 查看重要设计决策及其背景。
+- [性能测试](performance/README.md) 查看可重复的测试方法、结果和原始数据。
 
-以下专题保留原始语言和稳定路径。下表中的调度策略讨论谁先使用资源，背压讨论系统满载时怎样限制新工作。
+## 示例和贡献
 
-These detailed notes retain their original languages and links. Scheduling covers access order. Backpressure covers overload and submission limits.
+- [示例源码](../examples/README.md)
+- [贡献指南](../CONTRIBUTING.md)
+- [路线图](../ROADMAP.md)
 
-| 问题 / Topic | 阅读顺序 / Guides |
-| --- | --- |
-| 编写行为树 / Authoring | [节点与黑板](USAGE.md) · [Templates](TEMPLATES.md) · [Events](EVENTS.md) · [Plugins](PLUGIN_TOOLS.md) |
-| 调度 / Scheduling | [Lifecycle](LIFECYCLE.md) · [Resources](SCHEDULING.md) · [Backpressure](SCHEDULER.md) · [Executors](EXECUTORS.md) · [EnginePool](ENGINE_POOL.md) |
-| 多任务 / Workflows | [Task groups](TASK_GROUPS.md) · [Recovery](GROUP_RECOVERY.md) |
-| 诊断 / Diagnostics | [Studio](STUDIO.md) · [Live](STUDIO_LIVE.md) · [SSH](../studio/README.md) |
-| 业务接入 / Integration | [Adapters](ADAPTERS.md) · [ROS 2](ROS2.md) · [Embedded](EMBEDDED.md) · [Cloud](CLOUD.md) · [Game loop](GAME_LOOP.md) |
-| 部署 / Deployment | [Profiles](PROFILES.md) · [Memory](MEMORY.md) · [Benchmarks](benchmarks.md) |
-
-## 框架开发 · Internals
-
-[中文架构图](DESIGN.md) · [Runtime architecture](../ARCHITECTURE.md) · [Design decisions](adr/) · [Coverage](coverage.md) · [Contributing](../CONTRIBUTING.md) · [Roadmap](../ROADMAP.md)
+文档中的代码片段应当与仓库中的示例保持一致。提交文档改动前，请运行 `python tests/test_guide.py build/sdk` 检查链接、示例和安装后的 SDK。

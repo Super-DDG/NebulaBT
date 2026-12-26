@@ -57,7 +57,7 @@ stateDiagram-v2
   Running --> Canceled
 ```
 
-Succeeded, Failed and Canceled are terminal. The diagram shows common paths. Any nonterminal state can fail or be canceled. [TaskState](../../LIFECYCLE.md) · [EngineLimits](../../SCHEDULER.md) · [EventCursor](../../EVENTS.md) · [GroupRecovery](../../GROUP_RECOVERY.md)
+Succeeded, Failed and Canceled are terminal. The diagram shows common paths. Any nonterminal state can fail or be canceled. [TaskState](../../architecture/LIFECYCLE.md) · [EngineLimits](../../architecture/SCHEDULER.md) · [EventCursor](../../architecture/EVENTS.md) · [GroupRecovery](../../architecture/GROUP_RECOVERY.md)
 
 ---
 

@@ -32,11 +32,11 @@ As workflows grow, each callback can end up deciding what runs next, who owns a 
 
 | Problem | How to handle it |
 | --- | --- |
-| Changing retry order touches several callbacks | Compose sequences, fallbacks and retries in reusable [tree templates](docs/TEMPLATES.md). |
-| Waiting for a sensor stalls unrelated tasks | Return RUNNING and wake tasks with [events](docs/EVENTS.md), or move blocking calls to an [executor](docs/EXECUTORS.md). |
-| Delivery and charging both need the drive base | Declare exclusive access and priority. [Yield cooperatively](docs/SCHEDULING.md) at a safe handoff point. |
-| Some stations can run in parallel while others depend on earlier results | Express dependencies with [task groups](docs/TASK_GROUPS.md). Use an [engine pool](docs/ENGINE_POOL.md) for independent scheduler threads. |
-| A step fails or the process restarts | Define compensating actions and recover from committed [checkpoints](docs/GROUP_RECOVERY.md). Reconcile or deduplicate external effects such as charges and device commands. |
+| Changing retry order touches several callbacks | Compose sequences, fallbacks and retries in reusable [tree templates](docs/architecture/TEMPLATES.md). |
+| Waiting for a sensor stalls unrelated tasks | Return RUNNING and wake tasks with [events](docs/architecture/EVENTS.md), or move blocking calls to an [executor](docs/architecture/EXECUTORS.md). |
+| Delivery and charging both need the drive base | Declare exclusive access and priority. [Yield cooperatively](docs/architecture/SCHEDULING.md) at a safe handoff point. |
+| Some stations can run in parallel while others depend on earlier results | Express dependencies with [task groups](docs/architecture/TASK_GROUPS.md). Use an [engine pool](docs/architecture/ENGINE_POOL.md) for independent scheduler threads. |
+| A step fails or the process restarts | Define compensating actions and recover from committed [checkpoints](docs/architecture/GROUP_RECOVERY.md). Reconcile or deduplicate external effects such as charges and device commands. |
 
 ## Trace a blocker in Studio
 
@@ -175,10 +175,10 @@ The primary provider gets **up to three attempts**, 30 ms apart, with a two-seco
 | Automated testing | How can a test reproduce a missing sensor reply reliably? | [Inspection](examples/inspection.cpp) advances a virtual clock by 50 ms. The first run times out. The second receives a signal and succeeds. |
 | Embedded Linux | How can a host loop coordinate several interfaces? | [Simulated board](examples/embedded_board.cpp) drives an LED from GPIO input and forwards UART data to CAN. |
 | Cloud order fulfillment | What if the primary payment provider is down or shipping fails after reservation? | [Order fulfillment](examples/order_fulfillment/main.cpp) verifies payment failover and inventory release in separate scenarios. |
-| Game AI | How does a guard interrupt patrol when a player approaches? | [Guard NPC](examples/game_npc/main.cpp) reacts to changing conditions. See [frame budgets](docs/GAME_LOOP.md) for game loop integration. |
+| Game AI | How does a guard interrupt patrol when a player approaches? | [Guard NPC](examples/game_npc/main.cpp) reacts to changing conditions. See [frame budgets](docs/integration/GAME_LOOP.md) for game loop integration. |
 | AI-assisted decisions | What if conditions change after a model chooses to engage? | [Mock model scenario E](examples/game_npc/main.cpp) uses ReactiveGuard to halt the action when the condition becomes false. |
 
-**Connect your system**　[ROS 2 services and topics](docs/ROS2.md) · [Board I/O](docs/EMBEDDED.md) · [HTTP requests and MQTT notifications](docs/CLOUD.md). Each integration has its own dependencies and test setup.
+**Connect your system**　[ROS 2 services and topics](docs/integration/ROS2.md) · [Board I/O](docs/integration/EMBEDDED.md) · [HTTP requests and MQTT notifications](docs/integration/CLOUD.md). Each integration has its own dependencies and test setup.
 
 <details>
 <summary>How could these examples fit together on a factory test line?</summary>
@@ -233,7 +233,7 @@ find_package(nebulabt CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE nebulabt::nebulabt)
 ```
 
-1. Wrap one read in a [NebulaAction](docs/en/tutorials/actions.md) and register its XML tag. Complete native async calls with done. Move blocking calls to an [executor](docs/EXECUTORS.md).
+1. Wrap one read in a [NebulaAction](docs/en/tutorials/actions.md) and register its XML tag. Complete native async calls with done. Move blocking calls to an [executor](docs/architecture/EXECUTORS.md).
 2. Start with a default Engine. For an existing game or device loop, call `setExternalLoop()` before submitting and drive `poll()` regularly.
 3. On a Linux Full build, call `engine.enableStudio()` and inspect the task at the returned private URL. Verify cancellation and timeouts before migrating another flow.
 
@@ -245,7 +245,7 @@ target_link_libraries(my_app PRIVATE nebulabt::nebulabt)
 | Lite | Observe a device from a workstation | Core plus recording and local Linux telemetry |
 | Full | Development and debugging (default) | Lite plus embedded Studio UI, CLI and plugin tools |
 
-[Build and install](docs/PROFILES.md) · [Measure runtime memory](docs/MEMORY.md)
+[Build and install](docs/operations/PROFILES.md) · [Measure runtime memory](docs/operations/MEMORY.md)
 
 ## Performance and footprint
 
@@ -263,7 +263,7 @@ Linux x86-64, Xeon Platinum 8573C, GCC 14.2, Release. Runtime figures are median
 
 The [CI workflow](.github/workflows/ci.yml) covers GCC 11/12, ARM64, embedded cross-compilation, ASan, UBSan, TSan, ROS 2, HTTP/MQTT loopback, Studio browser tests, installed SDK consumers and tutorial examples. [View recent runs](https://github.com/Super-DDG/NebulaBT/actions/workflows/ci.yml)
 
-Before deployment, verify that producers [back off under load](docs/SCHEDULER.md), devices [confirm stop after cancellation](docs/en/tutorials/async.md) and [checkpoint recovery](docs/GROUP_RECOVERY.md) cannot duplicate external effects in your application.
+Before deployment, verify that producers [back off under load](docs/architecture/SCHEDULER.md), devices [confirm stop after cancellation](docs/en/tutorials/async.md) and [checkpoint recovery](docs/architecture/GROUP_RECOVERY.md) cannot duplicate external effects in your application.
 
 ## Learning path
 

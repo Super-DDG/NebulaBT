@@ -57,7 +57,7 @@ stateDiagram-v2
   Running --> Canceled
 ```
 
-Succeeded、Failed、Canceled 是终态。图中仅画常见路径，所有非终态都可能失败或取消。 [TaskState](../../LIFECYCLE.md) · [EngineLimits](../../SCHEDULER.md) · [EventCursor](../../EVENTS.md) · [GroupRecovery](../../GROUP_RECOVERY.md)
+Succeeded、Failed、Canceled 是终态。图中仅画常见路径，所有非终态都可能失败或取消。 [TaskState](../../architecture/LIFECYCLE.md) · [EngineLimits](../../architecture/SCHEDULER.md) · [EventCursor](../../architecture/EVENTS.md) · [GroupRecovery](../../architecture/GROUP_RECOVERY.md)
 
 ---
 

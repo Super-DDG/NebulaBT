@@ -32,7 +32,7 @@ Save this fragment as models.xml. Under **工程** (project) choose **导入节�
 </root>
 ```
 
-For plugins follow the [plugin guide](../../PLUGIN_TOOLS.md) to generate catalog.json. Choose **导入插件目录** (import plugin catalog), add Camera_Ping and inspect count. A successful import replaces the previous plugin groups.
+For plugins follow the [plugin guide](../../architecture/PLUGIN_TOOLS.md) to generate catalog.json. Choose **导入插件目录** (import plugin catalog), add Camera_Ping and inspect count. A successful import replaces the previous plugin groups.
 
 ## Save and hand off
 

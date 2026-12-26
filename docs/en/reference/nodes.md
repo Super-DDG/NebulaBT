@@ -35,7 +35,7 @@ The first five rows cover common BehaviorTree.CPP nodes, followed by NebulaBT ex
 </Sequence>
 ```
 
-This is a fragment. Subscribe in the host first, read the command and acknowledge its correlation ID. Set a task timeout. [Events](../../EVENTS.md) · [Retry](../../../examples/order_fulfillment/main.cpp) · [YieldPoint](../../../examples/robot_delivery/handoff_pack/) · [LLMDecision](../../../include/nebulabt/nodes/llm_decision.hpp)
+This is a fragment. Subscribe in the host first, read the command and acknowledge its correlation ID. Set a task timeout. [Events](../../architecture/EVENTS.md) · [Retry](../../../examples/order_fulfillment/main.cpp) · [YieldPoint](../../../examples/robot_delivery/handoff_pack/) · [LLMDecision](../../../include/nebulabt/nodes/llm_decision.hpp)
 
 ---
 

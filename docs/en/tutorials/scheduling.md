@@ -50,7 +50,7 @@ Watch scenario F in [robot delivery](../../../examples/robot_delivery/main.cpp).
 2. The simulated device confirms stop. Delivery reaches the safe point and becomes Paused. Recharge starts.
 3. Delivery resumes after charging. The example checks two navigation starts and exactly one pickup.
 
-Queue priority alone cannot interrupt an owner. Use `onHandoffRequested` to initiate a real stop and complete the action only after confirmation. Every conflicting owner must qualify for handoff. See [resource rules](../../SCHEDULING.md).
+Queue priority alone cannot interrupt an owner. Use `onHandoffRequested` to initiate a real stop and complete the action only after confirmation. Every conflicting owner must qualify for handoff. See [resource rules](../../architecture/SCHEDULING.md).
 
 ## 17 Express dependencies between tasks
 

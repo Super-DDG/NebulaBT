@@ -1,6 +1,6 @@
 # 从一条巡检任务到一次故障回放
 
-[开发手册](../../zh-CN/README.md) · [English](../en/README.md) · [中文首页](../../../README.zh-CN.md) · [示例索引](../../../examples/README.md) · [API 与概念参考](../../USAGE.md) · [Studio 独立运行](../../../studio/README.md)
+[开发手册](../../zh-CN/README.md) · [English](../en/README.md) · [中文首页](../../../README.zh-CN.md) · [示例索引](../../../examples/README.md) · [API 与概念参考](../../zh-CN/README.md) · [Studio 独立运行](../../../studio/README.md)
 
 假设你在调试一条产线。工件到位后，相机会检查工件，再把编号交给包装工位。今天要解决三个问题。
 
@@ -35,7 +35,7 @@ flowchart TD
 
 **黑板**是任务内的键值表。代码把字符串写入 `spec.params["user"]`，XML 中的 `<Greet who="{user}"/>` 将它映射到输入端口 who。把 user 的值改成你的名字，重新构建 hello_tree，第一行问候就会改变。字面量 `who="world"` 不随它变化。
 
-**异步动作**在 start 中发起工作并返回 RUNNING，完成时调用 done。示例用线程模拟远端响应。真实服务应管理线程生命周期，限制并发，并在取消时处理迟到的回调。参考[阻塞任务执行器](../../EXECUTORS.md)。
+**异步动作**在 start 中发起工作并返回 RUNNING，完成时调用 done。示例用线程模拟远端响应。真实服务应管理线程生命周期，限制并发，并在取消时处理迟到的回调。参考[阻塞任务执行器](../../architecture/EXECUTORS.md)。
 
 ## 2. 复现超时，再让巡检通过
 
@@ -52,7 +52,7 @@ flowchart TD
 | `first: TASK_TIMEOUT` | 第一轮没有收到 part.ready，advanceTime(50) 让虚拟时钟到达截止时间 |
 | `second: SUCCESS` | 第二轮用 poll() 推进到等待节点，发布信号后再次调用 poll()，不需要真实睡眠 |
 
-第一轮失败是测试的一部分。程序会核对两次结果，只有两次均符合预期才以 0 退出。这里的信号保存在引擎中，可能被后续任务看到。连续生产时，建议使用带关联 ID 的[事件或应答](../../EVENTS.md)，以免前一个工件的信号被下一个工件误用。
+第一轮失败是测试的一部分。程序会核对两次结果，只有两次均符合预期才以 0 退出。这里的信号保存在引擎中，可能被后续任务看到。连续生产时，建议使用带关联 ID 的[事件或应答](../../architecture/EVENTS.md)，以免前一个工件的信号被下一个工件误用。
 
 **试一试**。在第一轮调用 advanceTime(50) 之前先调用 `engine.publishSignal("part.ready", true);`。第一轮会变成 SUCCESS，示例会以 2 退出，因为它期待一次超时。还原改动后再继续。
 
@@ -71,7 +71,7 @@ pack.inherit_blackboard_from = a.task.taskId();
 auto b = pool.submitTemplate("stage", pack, 0, a.worker);
 ```
 
-相机资源归 1 号单元，未配置的包装机归 0 号。两个动作都是模拟成功节点，示例实际验证的是资源路由和数据传递。最后一行的 0 是目标编号，a.worker 是读取快照的源编号。快照是副本，源端必须仍保留它。目标显式参数优先。不要把一次跨单元交接拆成需要同时持有两个不同归属资源的单个任务。[执行池规则](../../ENGINE_POOL.md)
+相机资源归 1 号单元，未配置的包装机归 0 号。两个动作都是模拟成功节点，示例实际验证的是资源路由和数据传递。最后一行的 0 是目标编号，a.worker 是读取快照的源编号。快照是副本，源端必须仍保留它。目标显式参数优先。不要把一次跨单元交接拆成需要同时持有两个不同归属资源的单个任务。[执行池规则](../../architecture/ENGINE_POOL.md)
 
 <a id="studio"></a>
 
@@ -151,7 +151,7 @@ cmake --build build/my_app/out
 | 找不到 nebulabtConfig.cmake | CMAKE_PREFIX_PATH 应指向安装前缀，即上例的 build/sdk |
 | 任务刚提交就没有句柄 | 读取 task.error()，检查动作注册名、端口、资源和容量 |
 | 等待不结束 | 查看 task.snapshot() 的 wait_reason。外部循环模式还要持续 poll()，不要阻塞驱动线程 |
-| Studio 连接失败 | 检查进程、最新会话链接、端口占用及[构建档位](../../PROFILES.md)。Core 不提供实时服务 |
-| 想重启后继续执行 | 先设计可持久化的检查点和外部幂等机制，再阅读[任务组恢复](../../GROUP_RECOVERY.md) |
+| Studio 连接失败 | 检查进程、最新会话链接、端口占用及[构建档位](../../operations/PROFILES.md)。Core 不提供实时服务 |
+| 想重启后继续执行 | 先设计可持久化的检查点和外部幂等机制，再阅读[任务组恢复](../../architecture/GROUP_RECOVERY.md) |
 
-下一步可从[示例库](../../../examples/README.md)选择与业务最接近的项目，或查阅[详细使用手册](../../USAGE.md)。
+下一步可从[示例库](../../../examples/README.md)选择与业务最接近的项目，或查阅[详细使用手册](../../zh-CN/README.md)。

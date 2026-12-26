@@ -32,7 +32,7 @@
 </root>
 ```
 
-插件目录使用不同入口。按[插件教程](../../PLUGIN_TOOLS.md)生成 catalog.json，选择“导入插件目录”，添加 Camera_Ping 并检查 count。一次成功导入会替换旧插件组。
+插件目录使用不同入口。按[插件教程](../../architecture/PLUGIN_TOOLS.md)生成 catalog.json，选择“导入插件目录”，添加 Camera_Ping 并检查 count。一次成功导入会替换旧插件组。
 
 ## 保存与交付
 

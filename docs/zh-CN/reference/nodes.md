@@ -35,7 +35,7 @@
 </Sequence>
 ```
 
-这是树内片段。宿主先 subscribe，读取命令后按关联 ID 调用 acknowledge。为任务设置超时。 [Events](../../EVENTS.md) · [Retry](../../../examples/order_fulfillment/main.cpp) · [YieldPoint](../../../examples/robot_delivery/handoff_pack/) · [LLMDecision](../../../include/nebulabt/nodes/llm_decision.hpp)
+这是树内片段。宿主先 subscribe，读取命令后按关联 ID 调用 acknowledge。为任务设置超时。 [Events](../../architecture/EVENTS.md) · [Retry](../../../examples/order_fulfillment/main.cpp) · [YieldPoint](../../../examples/robot_delivery/handoff_pack/) · [LLMDecision](../../../include/nebulabt/nodes/llm_decision.hpp)
 
 ---
 

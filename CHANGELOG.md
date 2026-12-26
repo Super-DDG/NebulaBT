@@ -136,14 +136,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [S
 - Added FIFO, earliest-deadline ranking, optional aging, custom base priority,
   work-conserving bypass, delayed eligibility and periodic callbacks.
 - Added sequential ResourcePhase transitions. Rebuild consumers for the extended
-  TaskSpec layout. See [scheduling contracts](docs/SCHEDULING.md).
+  TaskSpec layout. See [scheduling contracts](docs/architecture/SCHEDULING.md).
 
 ## [1.11.0-rc.1] - Unreleased
 
 - Added Executor, ThreadPoolExecutor, testkit::ManualExecutor and registerBlockingAction.
   The new path supports bounded admission, cancellation tokens and per-activation deadlines.
 - Added schedulerStats(), slow action start warnings and an isolation benchmark.
-- Added [execution contracts](docs/EXECUTORS.md). Rebuild C++ consumers for changed
+- Added [execution contracts](docs/architecture/EXECUTORS.md). Rebuild C++ consumers for changed
   Scheduler and NebulaCtx layouts. No changes to the tree or journal format.
 
 ## [1.10.0-rc.1] - Unreleased
@@ -153,7 +153,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/); versioning is [S
 - Centralized lifecycle transitions and per-state accounting using the engine clock.
 - Distinguished resource holders from prior claimants without changing admission policy.
 - Synchronized pending callbacks in the recovery property test after a TSan report.
-- See [diagnostics](docs/LIFECYCLE.md) for JSON fields and observer lifetime.
+- See [diagnostics](docs/architecture/LIFECYCLE.md) for JSON fields and observer lifetime.
 
 ## [1.9.0-rc.1] - Unreleased
 

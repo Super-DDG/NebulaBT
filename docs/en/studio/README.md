@@ -40,10 +40,10 @@ ssh -N -L 127.0.0.1:18765:127.0.0.1:8765 user@device
 
 ## Troubleshoot in order
 
-- **404**. Lite omits the embedded page by default. Paste the link in standalone Studio. Core omits live serving. See [profiles](../../PROFILES.md).
+- **404**. Lite omits the embedded page by default. Paste the link in standalone Studio. Core omits live serving. See [profiles](../../operations/PROFILES.md).
 - **会话无效** (invalid session). After a host restart paste the latest complete URL. Treat it as a credential and omit it from shared logs.
 - **Port busy**. Default 8765. A second engine can call `enableStudio(0)` for a free port. Disable Studio before changing ports.
-- **Missing brief tasks**. Sampling can miss them. Retain handles with [StudioRecorder](../../STUDIO_LIVE.md). Keep the device listener on loopback.
+- **Missing brief tasks**. Sampling can miss them. Retain handles with [StudioRecorder](../../studio/STUDIO_LIVE.md). Keep the device listener on loopback.
 
 ---
 

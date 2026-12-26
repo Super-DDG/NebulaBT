@@ -14,7 +14,7 @@ Linux x86-64 云端环境，Xeon Platinum 8573C，GCC 14.2，Release，运行时
 - **并行负载**。8 个生产者各保留最多 32 个在途句柄。每档 8,192 个任务。Empty 执行 AlwaysSuccess，Compute 每任务做 5,000 步数值积分。吞吐上升的同时提交尾延迟也可能上升。
 - **内存**。每个规模新启一个进程，使用虚拟时钟、外部驱动和一个 Hold 节点，关闭终态黑板保留。图中为进程驻留内存，含库和分配器。按一万任务时的增量估算约 8 KiB/任务，仅限此工作负载。
 - **游戏**。1,000 个模拟 NPC 各更新 8 次，每帧推进 16 ms 游戏时间，预算 128 个作业、2 ms。统计引擎推进时间，不含渲染。三轮均有超预算帧，不应依赖该预算提供硬实时保证。
-- **体积**。只测 libnebulabt.a 文件，不含 BehaviorTree.CPP 等外部依赖。静态库体积不能直接预测最终应用体积或运行内存。比较同一应用可按[构建档位](../PROFILES.md)运行安装测试。
+- **体积**。只测 libnebulabt.a 文件，不含 BehaviorTree.CPP 等外部依赖。静态库体积不能直接预测最终应用体积或运行内存。比较同一应用可按[构建档位](../operations/PROFILES.md)运行安装测试。
 
 <a id="en"></a>
 
@@ -26,7 +26,7 @@ Linux x86-64 cloud host, Xeon Platinum 8573C, GCC 14.2, Release, Full runtime. E
 - **Pool.** Eight producers with up to 32 outstanding handles each. Each configuration runs 8,192 tasks. Empty runs AlwaysSuccess. Compute integrates 5,000 numerical steps per task. Higher throughput can coincide with longer submission tails.
 - **Memory.** Fresh process per task count, virtual clock, external loop, one Hold node and no terminal blackboard retention. RSS includes libraries and allocator overhead. At 10,000 tasks the increase averages about 8 KiB per task for this workload.
 - **Game.** 1,000 simulated NPCs, eight updates each, 16 ms of game time per frame, 128 jobs and 2 ms per tick. Timings exclude rendering. All runs exceeded the budget on some frames.
-- **Size.** The static archive excludes dependencies such as BehaviorTree.CPP. Final executable size and runtime memory differ. See [profile tests](../PROFILES.md) for a linked consumer comparison.
+- **Size.** The static archive excludes dependencies such as BehaviorTree.CPP. Final executable size and runtime memory differ. See [profile tests](../operations/PROFILES.md) for a linked consumer comparison.
 
 ## Latency / 延迟 (µs)
 

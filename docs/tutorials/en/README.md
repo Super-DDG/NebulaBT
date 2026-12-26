@@ -27,7 +27,7 @@ flowchart TD
   C -->|Exhausted| E["Greet prints world"]
 ```
 
-A **blackboard** stores values for one task. Change `spec.params["user"]` and rebuild hello_tree. Only the first greeting changes because `who="{user}"` reads a key while `who="world"` is a literal. FetchPrice starts work and returns RUNNING. Its completion callback resumes the flow. For production I/O, bound concurrency and handle late callbacks after cancellation. See [executors](../../EXECUTORS.md).
+A **blackboard** stores values for one task. Change `spec.params["user"]` and rebuild hello_tree. Only the first greeting changes because `who="{user}"` reads a key while `who="world"` is a literal. FetchPrice starts work and returns RUNNING. Its completion callback resumes the flow. For production I/O, bound concurrency and handle late callbacks after cancellation. See [executors](../../architecture/EXECUTORS.md).
 
 ## 2. Make a deadline deterministic
 
@@ -44,7 +44,7 @@ A **blackboard** stores values for one task. Change `spec.params["user"]` and re
 | `first: TASK_TIMEOUT` | No part arrives. Advancing the clock by 50 ms reaches the deadline. |
 | `second: SUCCESS` | The first poll reaches the wait node. Publishing part.ready and polling again completes the tree. |
 
-Exit code 0 means both assertions passed. Try adding `engine.publishSignal("part.ready", true);` before the first advanceTime call. The first task now succeeds and the program exits with 2. Revert the change. Signals can outlive a task, so use [correlated events](../../EVENTS.md) for distinct parts.
+Exit code 0 means both assertions passed. Try adding `engine.publishSignal("part.ready", true);` before the first advanceTime call. The first task now succeeds and the program exits with 2. Revert the change. Signals can outlive a task, so use [correlated events](../../architecture/EVENTS.md) for distinct parts.
 
 ### Hand off the part
 
@@ -61,7 +61,7 @@ pack.inherit_blackboard_from = a.task.taskId();
 auto b = pool.submitTemplate("stage", pack, 0, a.worker);
 ```
 
-The camera belongs to worker 1. The packer defaults to worker 0. The final call selects worker 0 and reads a retained snapshot from a.worker. Explicit destination parameters win. This copies data between two tasks. A single task cannot claim resources owned by different workers. See [pool routing](../../ENGINE_POOL.md).
+The camera belongs to worker 1. The packer defaults to worker 0. The final call selects worker 0 and reads a retained snapshot from a.worker. Explicit destination parameters win. This copies data between two tasks. A single task cannot claim resources owned by different workers. See [pool routing](../../architecture/ENGINE_POOL.md).
 
 <a id="studio"></a>
 
@@ -137,5 +137,5 @@ cmake --build build/my_app/out
 | Missing nebulabtConfig.cmake | Point CMAKE_PREFIX_PATH at the install prefix, here build/sdk. |
 | Invalid task handle | Read task.error() and check registrations, ports and resource requests. |
 | No progress | Read task.snapshot().wait_reason. Keep polling in host-driven mode. |
-| Connection refused | Check the current URL, port and [profile](../../PROFILES.md). Core omits the live server. |
-| Restart required | Plan checkpoints and idempotent external operations before enabling [recovery](../../GROUP_RECOVERY.md). |
+| Connection refused | Check the current URL, port and [profile](../../operations/PROFILES.md). Core omits the live server. |
+| Restart required | Plan checkpoints and idempotent external operations before enabling [recovery](../../architecture/GROUP_RECOVERY.md). |

@@ -28,7 +28,7 @@ Open conveyor.html. Search for position and pin the field with the star. The scr
 
 ![Filtered and pinned position field on the live blackboard](../../images/studio/live.png)
 
-Explicitly allow fields in your own host. See [recording options](../../STUDIO_LIVE.md). Check for sensitive values before exporting a recording. Diagnostics cover the entire loaded window. Overlapping node totals cannot be summed as CPU time.
+Explicitly allow fields in your own host. See [recording options](../../studio/STUDIO_LIVE.md). Check for sensitive values before exporting a recording. Diagnostics cover the entire loaded window. Overlapping node totals cannot be summed as CPU time.
 
 ---
 

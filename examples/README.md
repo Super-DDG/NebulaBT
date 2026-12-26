@@ -31,7 +31,7 @@ ctest --test-dir build/release -R '^(hello_tree|inspection|shift_handoff|embedde
 ## 换成自己的业务
 
 - **只改流程**。看 [zero_compile](zero_compile/demo.sh) 如何在运行时加载新树包。用 `ctest --test-dir build/release -R zero_compile -V` 查看演示。新增底层设备能力仍要由宿主提供。
-- **接入 ROS 2**。先跑 [Jazzy 回环](../docs/ROS2.md)，再替换[服务客户端和发布端](ros2/main.cpp)。
-- **接入云端**。按 [HTTP/MQTT 回环](../docs/CLOUD.md) 准备 libcurl 与测试服务，查看[订单请求和应答](cloud/main.cpp)。
-- **接入游戏帧循环**。使用[虚拟时钟和帧预算](../docs/GAME_LOOP.md)，通过[千个 NPC 基准](../benchmarks/bench_game.cpp)观察帧耗时。
-- **移植到板端**。先替换[模拟 I/O 回调](../docs/EMBEDDED.md)，再根据是否需要实时诊断选择 [Core 或 Lite](../docs/PROFILES.md)。
+- **接入 ROS 2**。先跑 [Jazzy 回环](../docs/integration/ROS2.md)，再替换[服务客户端和发布端](ros2/main.cpp)。
+- **接入云端**。按 [HTTP/MQTT 回环](../docs/integration/CLOUD.md) 准备 libcurl 与测试服务，查看[订单请求和应答](cloud/main.cpp)。
+- **接入游戏帧循环**。使用[虚拟时钟和帧预算](../docs/integration/GAME_LOOP.md)，通过[千个 NPC 基准](../benchmarks/bench_game.cpp)观察帧耗时。
+- **移植到板端**。先替换[模拟 I/O 回调](../docs/integration/EMBEDDED.md)，再根据是否需要实时诊断选择 [Core 或 Lite](../docs/operations/PROFILES.md)。
